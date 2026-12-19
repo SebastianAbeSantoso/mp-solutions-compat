@@ -70,6 +70,8 @@ MediaPipe's own test photos and on short videos:
   under 1.5% of image width; every handedness label matches.
 - Video mode: 30-frame runs differ by at most 0.012 of image width.
 - Speed per frame is about the same as 0.10.21.
+- CI runs the full suite on Linux, Windows and macOS with Python 3.10 to 3.14,
+  and again every week to catch new mediapipe releases.
 
 Known differences, because the Tasks models are not identical to the old graphs:
 

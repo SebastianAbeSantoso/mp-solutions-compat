@@ -7,4 +7,4 @@
 - Startup hook so `import mediapipe` alone brings back `mediapipe.solutions`.
 - Old handedness labels kept by default; `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks` to switch.
 - `MessageToDict` and `landmark_pb2` work with the new result objects.
-- Tested against saved mediapipe 0.10.21 output on Python 3.11, 3.12 and 3.13 with mediapipe 1.4 and 1.5.
+- Tested against saved mediapipe 0.10.21 output on Linux, Windows and macOS, Python 3.10 to 3.14, with mediapipe 1.4 and 1.5.

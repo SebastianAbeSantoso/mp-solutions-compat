@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "mp-solutions-compat"
 version = "0.1.0.dev0"
-description = "Unofficial: brings back mediapipe.solutions (Hands, Pose, FaceMesh, and more) on MediaPipe 1.x and new Python versions"
+description = "Unofficial: brings back mediapipe.solutions (Hands, Pose, FaceMesh, and more) on MediaPipe 0.10.33+ and new Python versions"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
-dependencies = ["mediapipe>=1.0", "numpy"]
+dependencies = ["mediapipe>=0.10.33", "numpy"]
 keywords = ["mediapipe", "solutions", "hands", "pose", "face mesh", "compatibility"]
 classifiers = [
   "Programming Language :: Python :: 3",

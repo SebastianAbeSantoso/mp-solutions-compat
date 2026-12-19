@@ -2,8 +2,8 @@
 
 **Unofficial.** Brings back `mediapipe.solutions` (Hands, Pose, Face Mesh, Face
 Detection, Selfie Segmentation, Holistic, and the drawing helpers) on MediaPipe
-1.0 and later, so old scripts run on new Python versions without edits.
-Tested with mediapipe 1.0.1 through 1.5.0.
+0.10.33 and later, so old scripts run on new Python versions without edits.
+Tested with mediapipe 0.10.33, 0.10.35, and 1.0.1 through 1.5.0.
 
 Not made by, endorsed by or affiliated with Google.
 
@@ -16,8 +16,10 @@ fixes were to rewrite the code for the Tasks API or to pin `mediapipe==0.10.21`,
 which has no wheels for Python 3.13 or later.
 
 This package rebuilds the old API on top of the Tasks API that MediaPipe still
-ships. It needs mediapipe 1.0 or later; on 0.10.30 to 0.10.35 the Tasks face
-detector is unreliable, so `pip install` upgrades mediapipe.
+ships. It needs mediapipe 0.10.33 or later, and `pip install` upgrades an older
+one. On 0.10.30 to 0.10.32, the first releases without Solutions, the
+full-range face detection model crashes, Holistic is missing from the Python
+Tasks API, and Python can hang on exit, none of which the shim can work around.
 
 ## Install
 
@@ -134,7 +136,7 @@ Models download once from MediaPipe's model storage to
 
 GitHub Actions runs on every push and pull request: a lint check, a build that
 checks the package metadata and installs the wheel, the oldest supported
-mediapipe (1.0.1), and the full tests on Linux, Windows, and macOS with Python
+mediapipe (0.10.33), and the full tests on Linux, Windows, and macOS with Python
 3.10 to 3.14. It runs again every Monday to catch new mediapipe releases.
 
 Publishing to PyPI happens only when a GitHub release is published, through

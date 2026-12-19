@@ -1,6 +1,6 @@
 # Copyright 2026 The mp-solutions-compat authors.
 # SPDX-License-Identifier: Apache-2.0
-"""Unofficial compatibility layer that brings back ``mediapipe.solutions`` on MediaPipe 1.x.
+"""Unofficial compatibility layer that brings back ``mediapipe.solutions`` on MediaPipe 0.10.33+.
 
 Google removed the Solutions API (mp.solutions.hands, pose, face_mesh, ...) from
 the mediapipe Python package in 0.10.30. This package rebuilds it on the Tasks

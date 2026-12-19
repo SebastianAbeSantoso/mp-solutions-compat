@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 Settings (off by default, so old behavior is kept): `drawing_fixes` and
 `scale_float_images`, alongside the existing `legacy_handedness`.

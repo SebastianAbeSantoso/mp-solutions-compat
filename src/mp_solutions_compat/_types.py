@@ -29,15 +29,19 @@ class _Message:
     return [(n, getattr(self, n)) for n in self._fields + self._optional
             if self.HasField(n)]
 
-  def to_dict(self) -> dict:
-    """Return a dict shaped like ``google.protobuf.json_format.MessageToDict`` output."""
+  def to_dict(self, preserving_proto_field_name: bool = False) -> dict:
+    """Return a dict shaped like ``google.protobuf.json_format.MessageToDict`` output.
+
+    Keys are camelCase unless preserving_proto_field_name is True, as in protobuf.
+    """
     out = {}
     for name, value in self.ListFields():
-      key = _camel(name)
+      key = name if preserving_proto_field_name else _camel(name)
       if isinstance(value, list):
-        out[key] = [v.to_dict() if isinstance(v, _Message) else v for v in value]
+        out[key] = [v.to_dict(preserving_proto_field_name) if isinstance(v, _Message) else v
+                    for v in value]
       elif isinstance(value, _Message):
-        out[key] = value.to_dict()
+        out[key] = value.to_dict(preserving_proto_field_name)
       else:
         out[key] = value
     return out
@@ -89,8 +93,34 @@ class _Point(_Message):
     self.z = float(z)
     self._has_visibility = visibility is not None
     self._has_presence = presence is not None
-    self.visibility = float(visibility) if visibility is not None else 0.0
-    self.presence = float(presence) if presence is not None else 0.0
+    self._visibility = float(visibility) if visibility is not None else 0.0
+    self._presence = float(presence) if presence is not None else 0.0
+
+  # Like a protobuf optional field, assigning a value makes HasField() true.
+  @property
+  def visibility(self):
+    return self._visibility
+
+  @visibility.setter
+  def visibility(self, value):
+    self._visibility = float(value)
+    self._has_visibility = True
+
+  @property
+  def presence(self):
+    return self._presence
+
+  @presence.setter
+  def presence(self, value):
+    self._presence = float(value)
+    self._has_presence = True
+
+  def ClearField(self, name):  # noqa: N802 - protobuf method name.
+    """Unset an optional field, as protobuf does."""
+    if name not in self._optional:
+      raise ValueError(f'Protocol message has no optional "{name}" field.')
+    setattr(self, "_" + name, 0.0)
+    setattr(self, "_has_" + name, False)
 
   def HasField(self, name):  # noqa: N802 - protobuf method name.
     if name in ("x", "y", "z"):
@@ -113,10 +143,8 @@ class _LandmarkListBase(_Message):
   def __init__(self, landmark: Optional[Iterable] = None):
     self.landmark: List = list(landmark or [])
 
-  def __len__(self):
-    # Protobuf messages have no len(); len(hand) is a convenience on top of
-    # len(hand.landmark), which old code uses.
-    return len(self.landmark)
+  # No __len__: protobuf messages have none, so an empty list is still truthy,
+  # as it was in mediapipe 0.10.21. Use len(hand.landmark).
 
   @classmethod
   def from_tasks(cls, points, keep: Optional[int] = None, presence: bool = True):
@@ -198,9 +226,11 @@ class LocationData(_Message):
       return self.relative_bounding_box is not None
     return super().HasField(name)
 
-  def to_dict(self):
-    d = super().to_dict()
-    d["format"] = "RELATIVE_BOUNDING_BOX"
+  _FORMAT_NAMES = {0: "GLOBAL", 1: "BOUNDING_BOX", 2: "RELATIVE_BOUNDING_BOX", 3: "MASK"}
+
+  def to_dict(self, preserving_proto_field_name=False):
+    d = super().to_dict(preserving_proto_field_name)
+    d["format"] = self._FORMAT_NAMES.get(self.format, self.format)
     return d
 
 
@@ -218,9 +248,10 @@ class Detection(_Message):
     return super().HasField(name)
 
 
-def message_to_dict(message: Any, **_kwargs) -> dict:
+def message_to_dict(message: Any, preserving_proto_field_name: bool = False, **_kwargs) -> dict:
   """Return ``MessageToDict`` output for a result object from this package.
 
-  Extra keyword arguments that ``MessageToDict`` takes are accepted and ignored.
+  preserving_proto_field_name works as in protobuf. Other ``MessageToDict``
+  keyword arguments are accepted and ignored.
   """
-  return message.to_dict()
+  return message.to_dict(preserving_proto_field_name)

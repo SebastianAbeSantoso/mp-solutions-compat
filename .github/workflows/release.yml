@@ -1,12 +1,20 @@
 name: release
-# Publishes to PyPI when a GitHub release is published.
-# Uses PyPI trusted publishing: no API token is stored in the repo.
-# One-time setup on pypi.org: add a pending trusted publisher for project
-# "mp-solutions-compat", owner SebastianAbeSantoso, repo mp-solutions-compat,
-# workflow release.yml, environment pypi.
+# Publishes to PyPI when a GitHub release is published, and only then.
+# Nothing runs on push. Uses PyPI trusted publishing, so no token is stored here.
+#
+# One-time setup before the first release:
+# 1. On pypi.org, add a pending trusted publisher: project mp-solutions-compat,
+#    owner SebastianAbeSantoso, repository mp-solutions-compat, workflow
+#    release.yml, environment pypi.
+# 2. In the repo settings, create the environment "pypi" and add yourself as a
+#    required reviewer, so each upload waits for your approval.
+# 3. Set the version in pyproject.toml, push, then publish a release tagged
+#    v<version>. The tag must match the version or the job stops.
 on:
   release:
     types: [published]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,7 +23,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install build && python -m build
+      - name: Check the tag matches the package version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          test "v$version" = "${{ github.event.release.tag_name }}" || { echo "Tag ${{ github.event.release.tag_name }} does not match version $version"; exit 1; }
+      - run: pip install build twine && python -m build && twine check --strict dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: dist

@@ -1,0 +1,206 @@
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
+"""Regression tests for bugs found in review, and for the opt-in fixes in config."""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+
+import mp_solutions_compat
+from mp_solutions_compat import _base, _models, _types, config
+
+cv2 = pytest.importorskip("cv2")
+
+
+@pytest.fixture
+def flags():
+  saved = (config.legacy_handedness, config.drawing_fixes, config.scale_float_images)
+  yield config
+  config.legacy_handedness, config.drawing_fixes, config.scale_float_images = saved
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("0", False), ("false", False), ("No", False), ("off", False), ("", False),
+    ("1", True), ("true", True), ("yes", True)])
+def test_env_flag_parsing(monkeypatch, value, expected):
+  monkeypatch.setenv("MP_TEST_FLAG", value)
+  assert config.env_flag("MP_TEST_FLAG") is expected
+
+
+def test_offline_zero_does_not_block_cached_models(monkeypatch, tmp_path):
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_OFFLINE", "0")
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.setattr(_models, "MODELS", {"x.task": ("x", "0" * 64)})
+  monkeypatch.setattr(_models.urllib.request, "urlopen", _fake_urlopen(b"model bytes"))
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", "1")
+  assert pathlib.Path(_models.model_path("x.task")).read_bytes() == b"model bytes"
+
+
+def test_allow_new_models_zero_still_checks_hash(monkeypatch, tmp_path):
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", "0")
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.setattr(_models, "MODELS", {"x.task": ("x", "0" * 64)})
+  monkeypatch.setattr(_models.urllib.request, "urlopen", _fake_urlopen(b"tampered"))
+  with pytest.raises(RuntimeError, match="SHA-256"):
+    _models.model_path("x.task")
+  assert not (tmp_path / "x.task").exists()
+
+
+def test_cached_model_hash_is_checked(monkeypatch, tmp_path):
+  monkeypatch.delenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", raising=False)
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.setattr(_models, "MODELS", {"y.task": ("y", "0" * 64)})
+  (tmp_path / "y.task").write_bytes(b"damaged")
+  with pytest.raises(RuntimeError, match="damaged"):
+    _models.model_path("y.task")
+
+
+def _fake_urlopen(payload):
+  import io
+
+  class _Response(io.BytesIO):
+    def __enter__(self):
+      return self
+
+    def __exit__(self, *exc):
+      self.close()
+
+  return lambda url, timeout=None: _Response(payload)
+
+
+def test_hasfield_after_assignment():
+  lm = _types.NormalizedLandmark(0.1, 0.2, 0.3)
+  assert not lm.HasField("visibility")
+  lm.visibility = 0.0
+  assert lm.HasField("visibility")
+  assert "visibility" in lm.to_dict()
+  lm.ClearField("visibility")
+  assert not lm.HasField("visibility")
+
+
+def test_empty_landmark_list_is_truthy_like_protobuf():
+  assert bool(_types.NormalizedLandmarkList())
+  with pytest.raises(TypeError):
+    len(_types.NormalizedLandmarkList())
+
+
+def test_preserving_proto_field_name():
+  det = _types.Detection(0.9, _types.LocationData(_types.RelativeBoundingBox(0.1, 0.1, 0.2, 0.2)))
+  assert "label_id" in det.to_dict(preserving_proto_field_name=True)
+  assert "labelId" in det.to_dict()
+  assert "location_data" in mp_solutions_compat.message_to_dict(det, preserving_proto_field_name=True)
+
+
+def test_location_data_format_name():
+  loc = _types.LocationData()
+  loc.format = _types.LocationData.BOUNDING_BOX
+  assert loc.to_dict()["format"] == "BOUNDING_BOX"
+
+
+def test_message_to_dict_imported_before_mediapipe(tmp_path):
+  pytest.importorskip("google.protobuf")
+  code = (
+      "from google.protobuf.json_format import MessageToDict, MessageToJson\n"
+      "import mediapipe as mp\n"
+      "from mp_solutions_compat import _types\n"
+      "c = _types.ClassificationList([_types.Classification(index=1, score=0.5, label='Right')])\n"
+      "print(MessageToDict(c)['classification'][0]['label'])\n"
+      "print(MessageToJson(c, sort_keys=True, indent=None))\n")
+  r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+  assert r.returncode == 0, r.stderr[-1500:]
+  lines = r.stdout.strip().splitlines()
+  assert lines[0] == "Right"
+  assert json.loads(lines[1])["classification"][0]["label"] == "Right"
+
+
+def test_empty_image_error_is_value_and_runtime_error():
+  with pytest.raises(ValueError):
+    _base.to_mp_image(np.zeros((0, 0, 3), np.uint8))
+  with pytest.raises(RuntimeError):
+    _base.to_mp_image(np.zeros((0, 5, 3), np.uint8))
+
+
+def test_float_images(flags):
+  img = np.full((4, 4, 3), 0.5, np.float32)
+  _base._warned.discard("float01")
+  with pytest.warns(UserWarning, match="almost black"):
+    out = _base.to_mp_image(img)
+  assert out.numpy_view().max() == 0
+  flags.scale_float_images = True
+  assert _base.to_mp_image(img).numpy_view().max() == 127
+  assert _base.to_mp_image(np.full((4, 4, 3), 200.0, np.float32)).numpy_view().max() == 200
+
+
+def test_draw_landmarks_accepts_generator():
+  import mediapipe as mp
+  img = np.zeros((50, 50, 3), np.uint8)
+  points = (_types.NormalizedLandmark(0.2 * i, 0.5) for i in range(1, 4))
+  mp.solutions.drawing_utils.draw_landmarks(img, points, [(0, 1), (1, 2)])
+  assert img.any()
+
+
+def test_draw_on_grayscale_raises_value_and_index_error():
+  import mediapipe as mp
+  lst = _types.NormalizedLandmarkList([_types.NormalizedLandmark(0.5, 0.5)])
+  for exc in (ValueError, IndexError):
+    with pytest.raises(exc):
+      mp.solutions.drawing_utils.draw_landmarks(np.zeros((10, 10), np.uint8), lst)
+
+
+def _detection_partly_outside():
+  box = _types.RelativeBoundingBox(-0.1, 0.2, 0.5, 0.5)
+  return _types.Detection(0.9, _types.LocationData(box, [_types.RelativeKeypoint(1.2, 0.5)]))
+
+
+def test_drawing_fixes_off_keeps_old_behavior(flags):
+  import mediapipe as mp
+  flags.drawing_fixes = False
+  canvas = np.zeros((100, 100, 3), np.uint8)
+  mp.solutions.drawing_utils.draw_detection(canvas, _detection_partly_outside())
+  assert canvas[:3, :3].any()  # the old stray mark at the top-left corner
+
+
+def test_drawing_fixes_on(flags):
+  import mediapipe as mp
+  flags.drawing_fixes = True
+  canvas = np.zeros((100, 100, 3), np.uint8)
+  mp.solutions.drawing_utils.draw_detection(canvas, _detection_partly_outside())
+  assert not canvas[:3, :3].any()
+  assert canvas[20:70, :40].any()  # the box, clipped at the left edge
+  canvas = np.zeros((100, 100, 3), np.uint8)
+  lst = _types.NormalizedLandmarkList([_types.NormalizedLandmark(-0.2, 0.5),
+                                       _types.NormalizedLandmark(0.5, 0.5)])
+  mp.solutions.drawing_utils.draw_landmarks(canvas, lst, [(0, 1)])
+  assert canvas[50, 5].any()  # the line now reaches the edge
+
+
+def test_non_ascii_model_path(monkeypatch, tmp_path):
+  src = pathlib.Path(_models.model_path("blaze_face_short_range.tflite"))
+  folder = tmp_path / "Jos\u00e9_\u65e5\u672c"
+  folder.mkdir()
+  (folder / src.name).write_bytes(src.read_bytes())
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(folder))
+  import mediapipe as mp
+  with mp.solutions.face_detection.FaceDetection() as fd:
+    assert fd.process(np.zeros((64, 64, 3), np.uint8)).detections is None
+
+
+def test_holistic_validates_before_changing_state():
+  import mediapipe as mp
+  with mp.solutions.holistic.Holistic(enable_segmentation=True) as h:
+    task = h._task
+    for bad in (np.zeros((10, 10), np.uint8), np.zeros((10, 10, 4), np.uint8)):
+      with pytest.raises(ValueError):
+        h.process(bad)
+    assert h._task is task and h._image_size is None
+
+
+def test_hook_off_env_respects_zero():
+  env = dict(os.environ, MP_SOLUTIONS_COMPAT_AUTO="0")
+  r = subprocess.run([sys.executable, "-c", "import mediapipe as mp; print(hasattr(mp, 'solutions'))"],
+                     capture_output=True, text=True, env=env, timeout=120)
+  assert r.stdout.strip() == "False"

@@ -24,9 +24,6 @@ _SUBMODULES = (
     "drawing_styles", "drawing_utils", "face_detection", "face_mesh", "face_mesh_connections",
     "hands", "hands_connections", "holistic", "pose", "pose_connections", "selfie_segmentation")
 
-_installed = False
-
-
 def _has_real_solutions(mp) -> bool:
   sol = mp.__dict__.get("solutions")
   return sol is not None and not getattr(sol, "__name__", "").startswith("mp_solutions_compat")
@@ -38,7 +35,6 @@ def install(force: bool = False) -> bool:
   Does nothing on mediapipe versions that still have the real Solutions API,
   unless force=True. Returns True if the shim is now in place.
   """
-  global _installed
   import mediapipe as mp
   if _has_real_solutions(mp) and not force:
     return False
@@ -74,39 +70,17 @@ def install(force: bool = False) -> bool:
     sys.modules["mediapipe.framework.formats"] = formats
     mp.framework = fw
   _patch_json_format()
-  _installed = True
   return True
 
 
 def _patch_json_format():
-  """Make ``MessageToDict`` and ``MessageToJson`` accept this package's result objects.
-
-  Only objects from this package are handled here; real protobuf messages go
-  to the original functions unchanged.
-  """
+  """Teach ``MessageToDict`` and ``MessageToJson`` about this package's result objects."""
   try:
     from google.protobuf import json_format
   except ImportError:
     return
-  if getattr(json_format, "_mp_solutions_compat", False):
-    return
-  from mp_solutions_compat._types import _Message
-  orig_dict, orig_json = json_format.MessageToDict, json_format.MessageToJson
-
-  def MessageToDict(message, *args, **kwargs):  # noqa: N802
-    if isinstance(message, _Message):
-      return message.to_dict()
-    return orig_dict(message, *args, **kwargs)
-
-  def MessageToJson(message, *args, **kwargs):  # noqa: N802
-    if isinstance(message, _Message):
-      import json
-      return json.dumps(message.to_dict(), indent=kwargs.get("indent", 2))
-    return orig_json(message, *args, **kwargs)
-
-  json_format.MessageToDict = MessageToDict
-  json_format.MessageToJson = MessageToJson
-  json_format._mp_solutions_compat = True
+  from _mp_solutions_compat_hook import patch_json_format
+  patch_json_format(json_format)
 
 
 # Install on import when mediapipe is present. A missing mediapipe is not an

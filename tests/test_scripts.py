@@ -22,7 +22,10 @@ SCRIPTS = sorted((pathlib.Path(__file__).parent / "scripts").glob("t*.py"))
 @pytest.fixture(scope="module")
 def workdir(tmp_path_factory, data_dir):
   root = tmp_path_factory.mktemp("scripts")
-  (root / "data").symlink_to(data_dir, target_is_directory=True)
+  try:
+    (root / "data").symlink_to(data_dir, target_is_directory=True)
+  except OSError:  # Windows without Developer Mode cannot make symlinks.
+    shutil.copytree(data_dir, root / "data")
   work = root / "run"
   work.mkdir()
   for name, src in [("hand", "victory.jpg"), ("body", "pose.jpg"), ("face", "portrait.jpg")]:

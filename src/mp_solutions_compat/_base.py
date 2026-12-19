@@ -20,15 +20,28 @@ def warn_once(key, message):
   warnings.warn(f"mp_solutions_compat: {message}", UserWarning, stacklevel=3)
 
 
+class EmptyImageError(ValueError, RuntimeError):
+  """An image with no pixels. The old API raised RuntimeError here, so this is both."""
+
+
 def to_mp_image(image):
   """Validate an RGB HxWx3 array the way the old API did and wrap it in an ``mp.Image``."""
   import mediapipe as mp
+  from mp_solutions_compat import config
   if not isinstance(image, np.ndarray):
     raise ValueError("Input image must be a numpy ndarray.")
   if image.ndim != 3 or image.shape[2] != 3:
     raise ValueError("Input image must contain three channel rgb data.")
+  if image.shape[0] == 0 or image.shape[1] == 0:
+    raise EmptyImageError("Input image is empty.")
   if image.dtype != np.uint8:
-    image = np.clip(image, 0, 255).astype(np.uint8)
+    if np.issubdtype(image.dtype, np.floating) and image.size and float(np.nanmax(image)) <= 1.0:
+      if config.scale_float_images:
+        image = image * 255.0
+      else:
+        warn_once("float01", "float image with values from 0 to 1 will look almost black; "
+                  "pass uint8 or set MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1 to scale it.")
+    image = np.clip(np.nan_to_num(image), 0, 255).astype(np.uint8)
   return mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image))
 
 
@@ -95,10 +108,19 @@ class SolutionBase:
 
 
 def base_options(model_name):
-  """Return Tasks ``BaseOptions`` pointing at a cached copy of the model."""
+  """Return Tasks ``BaseOptions`` for a cached copy of the model.
+
+  MediaPipe cannot open a model path with non-ASCII characters on Windows, for
+  example under a user folder with an accented name, so such models are passed
+  as bytes.
+  """
   import mediapipe as mp
   from mp_solutions_compat._models import model_path
-  return mp.tasks.BaseOptions(model_asset_path=model_path(model_name))
+  path = model_path(model_name)
+  if not path.isascii():
+    with open(path, "rb") as f:
+      return mp.tasks.BaseOptions(model_asset_buffer=f.read())
+  return mp.tasks.BaseOptions(model_asset_path=path)
 
 
 def mask_to_array(mp_image):

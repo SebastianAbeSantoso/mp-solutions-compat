@@ -17,6 +17,12 @@ classifiers = [
   "Development Status :: 3 - Alpha",
 ]
 
+[project.urls]
+Homepage = "https://github.com/SebastianAbeSantoso/mp-solutions-compat"
+Repository = "https://github.com/SebastianAbeSantoso/mp-solutions-compat"
+Issues = "https://github.com/SebastianAbeSantoso/mp-solutions-compat/issues"
+Changelog = "https://github.com/SebastianAbeSantoso/mp-solutions-compat/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 test = ["pytest", "opencv-python-headless"]
 

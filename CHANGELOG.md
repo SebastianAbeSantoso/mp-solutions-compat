@@ -2,6 +2,23 @@
 
 ## 0.1.0 (unreleased)
 
+Settings (off by default, so old behavior is kept): `drawing_fixes` and
+`scale_float_images`, alongside the existing `legacy_handedness`.
+
+Fixes:
+- On/off environment variables treated "0" as on; `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=0` skipped the hash check.
+- Cached model files are now hash-checked once per run.
+- Model files under non-ASCII folders load on Windows.
+- Assigning `visibility` or `presence` now sets `HasField`; `ClearField` added.
+- Empty landmark lists are truthy and have no `len()`, as protobuf messages were.
+- `MessageToDict` honors `preserving_proto_field_name`, works when imported before mediapipe, and `MessageToJson` honors `indent` and `sort_keys`.
+- `LocationData.to_dict()` reports the real format.
+- `draw_landmarks` accepts generators.
+- Drawing on 2-D images and processing empty images raise clearer errors that still match the old exception types.
+- Holistic checks the image before changing its state.
+- The Windows test run no longer needs symlink rights.
+
+
 - Hands, Pose, FaceMesh, FaceDetection, SelfieSegmentation, and Holistic on the Tasks API.
 - drawing_utils and drawing_styles from MediaPipe 0.10.21, working on plain landmark lists.
 - Requires mediapipe 1.0 or later.

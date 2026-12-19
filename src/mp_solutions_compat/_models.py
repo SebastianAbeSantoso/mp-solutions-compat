@@ -7,7 +7,10 @@ import os
 import pathlib
 import shutil
 import tempfile
+import threading
 import urllib.request
+
+from mp_solutions_compat.config import env_flag
 
 _BASE = "https://storage.googleapis.com/mediapipe-models/"
 
@@ -53,6 +56,29 @@ def _sha256(path: pathlib.Path) -> str:
   return h.hexdigest()
 
 
+_verified = set()
+_verified_lock = threading.Lock()
+
+
+def _allow_new_models():
+  return env_flag("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS")
+
+
+def _check(path, name, digest):
+  """Check a model file's SHA-256 once per process."""
+  with _verified_lock:
+    if path in _verified:
+      return
+  got = _sha256(path)
+  if got != digest and not _allow_new_models():
+    raise RuntimeError(
+        f"{path} has SHA-256 {got}, expected {digest} for {name}. The file may be damaged, "
+        "or Google may have published a new version. Delete it to download again, or set "
+        "MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1 to accept it.")
+  with _verified_lock:
+    _verified.add(path)
+
+
 def model_path(name: str) -> str:
   """Return a local path to the model, downloading it once if needed."""
   if name not in MODELS:
@@ -60,8 +86,9 @@ def model_path(name: str) -> str:
   rel, digest = MODELS[name]
   target = cache_dir() / name
   if target.exists():
+    _check(target, name, digest)
     return str(target)
-  if os.environ.get("MP_SOLUTIONS_COMPAT_OFFLINE"):
+  if env_flag("MP_SOLUTIONS_COMPAT_OFFLINE"):
     raise FileNotFoundError(
         f"{name} is not in {cache_dir()} and MP_SOLUTIONS_COMPAT_OFFLINE is set. "
         f"Download {_BASE + rel} and put it there.")
@@ -69,14 +96,12 @@ def model_path(name: str) -> str:
   fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".part")
   os.close(fd)
   try:
-    with urllib.request.urlopen(_BASE + rel, timeout=60) as r, open(tmp, "wb") as f:
-      shutil.copyfileobj(r, f)
-    got = _sha256(pathlib.Path(tmp))
-    if got != digest and not os.environ.get("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS"):
-      raise RuntimeError(
-          f"{name} downloaded with SHA-256 {got}, expected {digest}. Google may have "
-          "published a new version. Set MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1 to accept it.")
+    with urllib.request.urlopen(_BASE + rel, timeout=60) as response, open(tmp, "wb") as f:
+      shutil.copyfileobj(response, f)
+    _check(pathlib.Path(tmp), name, digest)
     os.replace(tmp, target)
+    with _verified_lock:
+      _verified.add(target)
   finally:
     if os.path.exists(tmp):
       os.remove(tmp)

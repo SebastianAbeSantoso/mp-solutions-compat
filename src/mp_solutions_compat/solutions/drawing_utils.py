@@ -29,17 +29,31 @@ import numpy as np
 
 from mp_solutions_compat import _types as detection_pb2
 from mp_solutions_compat import _types as landmark_pb2
+from mp_solutions_compat import config as _config
 from mp_solutions_compat._types import LocationData as _LocationData
 
 # Changed for mp-solutions-compat: protobuf types are replaced by this package's
-# plain objects, draw_landmarks and plot_landmarks also accept a plain list of
-# landmarks (as the Tasks API returns), OpenCV and matplotlib are imported only
-# if installed, and a few docstring typos are fixed. Everything else, including
-# the DrawingSpec default arguments and the TODO below, is kept as upstream.
+# plain objects; draw_landmarks and plot_landmarks also accept a plain list or
+# generator of landmarks (as the Tasks API returns); a wrong image shape raises an
+# error that is both ValueError and IndexError; OpenCV and matplotlib are imported
+# only if installed; a few docstring typos are fixed; and config.drawing_fixes
+# (off by default) draws points outside the image. Everything else, including the
+# DrawingSpec default arguments, is kept as upstream.
 
 
 def _points(landmark_list):
   return landmark_list.landmark if hasattr(landmark_list, 'landmark') else list(landmark_list)
+
+
+class _ImageChannelError(ValueError, IndexError):
+  """Wrong image shape. The old code raised IndexError for 2-D images, so this is both."""
+
+
+def _image_shape(image):
+  """Return (rows, cols) of a three channel image, or raise like the old checks did."""
+  if image.ndim != 3 or image.shape[2] != _BGR_CHANNELS:
+    raise _ImageChannelError('Input image must contain three channel bgr data.')
+  return image.shape[0], image.shape[1]
 
 
 def _has(landmark, name):
@@ -81,7 +95,13 @@ def _normalized_to_pixel_coordinates(
   if not (is_valid_normalized_value(normalized_x) and
           is_valid_normalized_value(normalized_y)):
     # TODO: Draw coordinates even if it's outside of the image bounds.
-    return None
+    # mp-solutions-compat: config.drawing_fixes does that, opt-in.
+    if not _config.drawing_fixes:
+      return None
+    limit_x, limit_y = 4 * image_width, 4 * image_height  # OpenCV clips at the edge.
+    x_px = max(-limit_x, min(math.floor(normalized_x * image_width), limit_x))
+    y_px = max(-limit_y, min(math.floor(normalized_y * image_height), limit_y))
+    return x_px, y_px
   x_px = min(math.floor(normalized_x * image_width), image_width - 1)
   y_px = min(math.floor(normalized_y * image_height), image_height - 1)
   return x_px, y_px
@@ -109,9 +129,7 @@ def draw_detection(
   """
   if not detection.location_data:
     return
-  if image.shape[2] != _BGR_CHANNELS:
-    raise ValueError('Input image must contain three channel bgr data.')
-  image_rows, image_cols, _ = image.shape
+  image_rows, image_cols = _image_shape(image)
 
   location = detection.location_data
   if location.format != _LocationData.RELATIVE_BOUNDING_BOX:
@@ -124,7 +142,7 @@ def draw_detection(
     cv2.circle(image, keypoint_px, keypoint_drawing_spec.circle_radius,
                keypoint_drawing_spec.color, keypoint_drawing_spec.thickness)
   # Draws bounding box if exists.
-  if not location.relative_bounding_box is not None:
+  if location.relative_bounding_box is None:
     return
   relative_bounding_box = location.relative_bounding_box
   rect_start_point = _normalized_to_pixel_coordinates(
@@ -176,11 +194,10 @@ def draw_landmarks(
   """
   if not landmark_list:
     return
-  if image.shape[2] != _BGR_CHANNELS:
-    raise ValueError('Input image must contain three channel bgr data.')
-  image_rows, image_cols, _ = image.shape
+  image_rows, image_cols = _image_shape(image)
+  landmarks = list(_points(landmark_list))
   idx_to_coordinates = {}
-  for idx, landmark in enumerate(_points(landmark_list)):
+  for idx, landmark in enumerate(landmarks):
     if ((_has(landmark, 'visibility') and
          landmark.visibility < _VISIBILITY_THRESHOLD) or
         (_has(landmark, 'presence') and
@@ -191,7 +208,7 @@ def draw_landmarks(
     if landmark_px:
       idx_to_coordinates[idx] = landmark_px
   if connections:
-    num_landmarks = len(_points(landmark_list))
+    num_landmarks = len(landmarks)
     # Draws the connections if the start and end landmarks are both visible.
     for connection in connections:
       start_idx = connection[0]
@@ -244,9 +261,7 @@ def draw_axis(image: np.ndarray,
     ValueError: If one of the following:
       a) If the input image is not three channel BGR.
   """
-  if image.shape[2] != _BGR_CHANNELS:
-    raise ValueError('Input image must contain three channel bgr data.')
-  image_rows, image_cols, _ = image.shape
+  image_rows, image_cols = _image_shape(image)
   # Create axis points in camera coordinate frame.
   axis_world = np.float32([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
   axis_cam = np.matmul(rotation, axis_length * axis_world.T).T + translation
@@ -306,8 +321,9 @@ def plot_landmarks(landmark_list: landmark_pb2.NormalizedLandmarkList,
   plt.figure(figsize=(10, 10))
   ax = plt.axes(projection='3d')
   ax.view_init(elev=elevation, azim=azimuth)
+  landmarks = list(_points(landmark_list))
   plotted_landmarks = {}
-  for idx, landmark in enumerate(_points(landmark_list)):
+  for idx, landmark in enumerate(landmarks):
     if ((_has(landmark, 'visibility') and
          landmark.visibility < _VISIBILITY_THRESHOLD) or
         (_has(landmark, 'presence') and
@@ -321,7 +337,7 @@ def plot_landmarks(landmark_list: landmark_pb2.NormalizedLandmarkList,
         linewidth=landmark_drawing_spec.thickness)
     plotted_landmarks[idx] = (-landmark.z, landmark.x, -landmark.y)
   if connections:
-    num_landmarks = len(_points(landmark_list))
+    num_landmarks = len(landmarks)
     # Draws the connections if the start and end landmarks are both visible.
     for connection in connections:
       start_idx = connection[0]

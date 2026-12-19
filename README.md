@@ -82,8 +82,41 @@ Known differences, because the Tasks models are not identical to the old graphs:
 - Holistic misses small faces in full-body shots, and may see a pose in
   non-human photos.
 - Handedness: the old API labeled hands as if the image were a mirrored
-  selfie. The shim keeps the old labels. Set `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks`
-  to get the Tasks labels (the person's real hand).
+  selfie. The shim keeps the old labels; see Settings below.
+
+## Settings: old behavior by default, fixes you can turn on
+
+By default the shim copies mediapipe 0.10.21, quirks included, so existing
+scripts behave the same. Fixes that would change what old code sees are off
+until you turn them on, with an environment variable or in code before you
+create a solution:
+
+```python
+import mp_solutions_compat
+mp_solutions_compat.config.drawing_fixes = True
+```
+
+| Setting | Default (old behavior) | When turned on | Environment variable |
+|---|---|---|---|
+| `legacy_handedness` | `True`: hands labeled as in a mirrored selfie, so a right hand in a normal photo is "Left" | `False`: the person's real hand, as the Tasks API reports it | `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks` |
+| `drawing_fixes` | `False`: `draw_landmarks` drops points outside the image, and `draw_detection` leaves a stray mark at the top-left corner for points or boxes outside it | `True`: points, lines, and boxes partly outside the image are drawn, clipped at the edge | `MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1` |
+| `scale_float_images` | `False`: float images are read as 0 to 255; a 0 to 1 float image comes out almost black, with a warning | `True`: float images with values up to 1 are multiplied by 255 first | `MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1` |
+
+On/off variables accept `1`, `true`, `yes`, or `on`; `0`, `false`, `no`, and
+`off` mean off. Other variables: `MP_SOLUTIONS_COMPAT_AUTO=0` turns off the
+startup hook, and the model variables are below.
+
+Fixed without a setting, because the old behavior only ever crashed or gave
+wrong data: setting `landmark.visibility` now makes `HasField("visibility")`
+true, `MessageToDict` honors `preserving_proto_field_name` and works even when
+imported before `mediapipe`, a 2-D image passed to drawing raises an error that
+is both `ValueError` and `IndexError` (the old code raised `IndexError`), an
+empty image raises an error that is both `ValueError` and `RuntimeError`, and
+model files under a folder with non-ASCII characters load on Windows.
+
+Not fixed, because they come from the Tasks models and need the Tasks API
+itself: `smooth_landmarks=False` and `smooth_segmentation=False` (both warn),
+Holistic losing fast-moving hands, and drawing colors assuming BGR images.
 
 ## Models
 
@@ -92,8 +125,24 @@ Models download once from MediaPipe's model storage to
 
 - `MP_SOLUTIONS_COMPAT_MODELS=/some/dir` uses another folder.
 - `MP_SOLUTIONS_COMPAT_OFFLINE=1` never downloads.
+- Cached files are checked against their SHA-256 once per run, so a damaged
+  download is caught.
 - `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1` accepts a newer model if Google
   updates one.
+
+## Development and releases
+
+GitHub Actions runs on every push and pull request: a lint check, a build that
+checks the package metadata and installs the wheel, the oldest supported
+mediapipe (1.0.1), and the full tests on Linux, Windows, and macOS with Python
+3.10 to 3.14. It runs again every Monday to catch new mediapipe releases.
+
+Publishing to PyPI happens only when a GitHub release is published, through
+PyPI trusted publishing (no stored token). The steps are at the top of
+`.github/workflows/release.yml`.
+
+To regenerate the saved 0.10.21 results, run `scripts/record_golden.py` with
+mediapipe 0.10.21 on Python 3.12 or older.
 
 ## Migrating properly
 

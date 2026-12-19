@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1
 
 - Drawing helpers now create default drawing styles per call. User-provided
   `DrawingSpec` instances remain mutable.

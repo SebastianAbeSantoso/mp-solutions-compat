@@ -1,8 +1,9 @@
 # mp-solutions-compat
 
 **Unofficial.** Brings back `mediapipe.solutions` (Hands, Pose, Face Mesh, Face
-Detection, Selfie Segmentation, Holistic and the drawing helpers) on MediaPipe
-0.10.30 and later, so old scripts run on new Python versions without edits.
+Detection, Selfie Segmentation, Holistic, and the drawing helpers) on MediaPipe
+1.0 and later, so old scripts run on new Python versions without edits.
+Tested with mediapipe 1.0.1 through 1.5.0.
 
 Not made by, endorsed by or affiliated with Google.
 
@@ -15,7 +16,8 @@ fixes were to rewrite the code for the Tasks API or to pin `mediapipe==0.10.21`,
 which has no wheels for Python 3.13 or later.
 
 This package rebuilds the old API on top of the Tasks API that MediaPipe still
-ships.
+ships. It needs mediapipe 1.0 or later; on 0.10.30 to 0.10.35 the Tasks face
+detector is unreliable, so `pip install` upgrades mediapipe.
 
 ## Install
 
@@ -39,7 +41,7 @@ A small startup hook adds `mediapipe.solutions` when `mediapipe` is imported.
 If you turn it off (`MP_SOLUTIONS_COMPAT_AUTO=0`), add `import mp_solutions_compat`
 before `import mediapipe`.
 
-On headless Linux, MediaPipe 1.x needs `libegl1` and `libgles2`
+On headless Linux, mediapipe 1.x needs `libegl1` and `libgles2`
 (`sudo apt-get install libegl1 libgles2`).
 
 ## What's supported
@@ -66,11 +68,11 @@ float32 HxW array, `HasField("visibility")`, and `MessageToDict` works on them.
 The test suite compares the shim with results saved from mediapipe 0.10.21 on
 MediaPipe's own test photos and on short videos:
 
-- Hands, Pose, Face Mesh: same number of detections, mean landmark difference
+- Hands, Pose, and Face Mesh: same number of detections, mean landmark difference
   under 1.5% of image width; every handedness label matches.
 - Video mode: 30-frame runs differ by at most 0.012 of image width.
 - Speed per frame is about the same as 0.10.21.
-- CI runs the full suite on Linux, Windows and macOS with Python 3.10 to 3.14,
+- CI runs the full suite on Linux, Windows, and macOS with Python 3.10 to 3.14,
   and again every week to catch new mediapipe releases.
 
 Known differences, because the Tasks models are not identical to the old graphs:
@@ -79,7 +81,7 @@ Known differences, because the Tasks models are not identical to the old graphs:
   arms that the Tasks model doesn't).
 - Holistic misses small faces in full-body shots, and may see a pose in
   non-human photos.
-- Handedness: the old API labelled hands as if the image were a mirrored
+- Handedness: the old API labeled hands as if the image were a mirrored
   selfie. The shim keeps the old labels. Set `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks`
   to get the Tasks labels (the person's real hand).
 
@@ -96,8 +98,8 @@ Models download once from MediaPipe's model storage to
 ## Migrating properly
 
 This package is a bridge. For new code, the Tasks API is the supported path:
-see MediaPipe's Python guides for the Hand, Pose, Face and Holistic landmarkers.
+see MediaPipe's Python guides for the Hand, Pose, Face, and Holistic landmarkers.
 
-## Licence
+## License
 
 Apache-2.0. Includes code from MediaPipe (Apache-2.0); see NOTICE.

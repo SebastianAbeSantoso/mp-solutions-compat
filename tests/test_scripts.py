@@ -1,3 +1,5 @@
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 """Runs old tutorial-style scripts, unchanged, in a subprocess.
 
 The scripts in tests/scripts are written the way MediaPipe Solutions code was

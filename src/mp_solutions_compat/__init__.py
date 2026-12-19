@@ -1,5 +1,6 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
-"""Unofficial compatibility layer: brings back ``mediapipe.solutions`` on MediaPipe 0.10.30+.
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
+"""Unofficial compatibility layer that brings back ``mediapipe.solutions`` on MediaPipe 1.x.
 
 Google removed the Solutions API (mp.solutions.hands, pose, face_mesh, ...) from
 the mediapipe Python package in 0.10.30. This package rebuilds it on the Tasks
@@ -11,8 +12,11 @@ Installing the package is usually enough: a startup hook adds
 (MP_SOLUTIONS_COMPAT_AUTO=0), add ``import mp_solutions_compat`` before
 ``import mediapipe``, or call ``mp_solutions_compat.install()``.
 """
+import importlib.util
 import sys
 import types
+
+from mp_solutions_compat._types import message_to_dict  # noqa: F401 - public API.
 
 __version__ = "0.1.0.dev0"
 
@@ -29,7 +33,7 @@ def _has_real_solutions(mp) -> bool:
 
 
 def install(force: bool = False) -> bool:
-  """Adds ``mediapipe.solutions`` (and ``mediapipe.python.solutions``).
+  """Add ``mediapipe.solutions`` and ``mediapipe.python.solutions``.
 
   Does nothing on mediapipe versions that still have the real Solutions API,
   unless force=True. Returns True if the shim is now in place.
@@ -55,8 +59,8 @@ def install(force: bool = False) -> bool:
     sys.modules[f"mediapipe.solutions.{name}"] = mod
     sys.modules[f"mediapipe.python.solutions.{name}"] = mod
 
-  # ``from mediapipe.framework.formats import landmark_pb2`` is common in old code
-  # that builds landmark lists to draw. Point it at the plain types.
+  # Old code often builds landmark lists to draw with
+  # ``from mediapipe.framework.formats import landmark_pb2``; point it at the plain types.
   if "mediapipe.framework" not in sys.modules:
     fw = types.ModuleType("mediapipe.framework")
     fw.__path__ = []
@@ -74,13 +78,8 @@ def install(force: bool = False) -> bool:
   return True
 
 
-def message_to_dict(message, **_kwargs):
-  """Works like google.protobuf.json_format.MessageToDict on this package's results."""
-  return message.to_dict()
-
-
 def _patch_json_format():
-  """Lets MessageToDict / MessageToJson accept this package's result objects.
+  """Make ``MessageToDict`` and ``MessageToJson`` accept this package's result objects.
 
   Only objects from this package are handled here; real protobuf messages go
   to the original functions unchanged.
@@ -110,7 +109,7 @@ def _patch_json_format():
   json_format._mp_solutions_compat = True
 
 
-try:
+# Install on import when mediapipe is present. A missing mediapipe is not an
+# error here, but any other import problem should surface.
+if importlib.util.find_spec("mediapipe") is not None:
   install()
-except ImportError:
-  pass

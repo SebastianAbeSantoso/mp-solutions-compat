@@ -1,5 +1,6 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
-"""Small stand-ins for the protobuf messages that MediaPipe Solutions returned.
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
+"""Plain Python replacements for the protobuf messages that MediaPipe Solutions returned.
 
 MediaPipe 1.x no longer ships these protos, so results are rebuilt with plain
 Python objects that keep the same attribute names: ``hand.landmark[8].x``,
@@ -16,7 +17,7 @@ class _Message:
   _fields: tuple = ()
   _optional: tuple = ()
 
-  def HasField(self, name: str) -> bool:  # noqa: N802 (protobuf naming)
+  def HasField(self, name: str) -> bool:  # noqa: N802 - protobuf method name.
     if name in self._optional:
       return getattr(self, "_has_" + name, False)
     if name in self._fields:
@@ -24,12 +25,12 @@ class _Message:
       return v is not None and not (isinstance(v, list) and not v)
     raise ValueError(f'Protocol message has no "{name}" field.')
 
-  def ListFields(self):  # noqa: N802
+  def ListFields(self):  # noqa: N802 - protobuf method name.
     return [(n, getattr(self, n)) for n in self._fields + self._optional
             if self.HasField(n)]
 
   def to_dict(self) -> dict:
-    """Roughly what ``google.protobuf.json_format.MessageToDict`` returned."""
+    """Return a dict shaped like ``google.protobuf.json_format.MessageToDict`` output."""
     out = {}
     for name, value in self.ListFields():
       key = _camel(name)
@@ -65,7 +66,7 @@ def _fmt(value) -> str:
   if isinstance(value, float):
     return "%.9g" % value
   if isinstance(value, str):
-    return '"' + value.replace('"', '\"') + '"'
+    return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
   return str(value)
 
 
@@ -91,7 +92,7 @@ class _Point(_Message):
     self.visibility = float(visibility) if visibility is not None else 0.0
     self.presence = float(presence) if presence is not None else 0.0
 
-  def HasField(self, name):  # noqa: N802
+  def HasField(self, name):  # noqa: N802 - protobuf method name.
     if name in ("x", "y", "z"):
       return True
     return super().HasField(name)
@@ -113,8 +114,8 @@ class _LandmarkListBase(_Message):
     self.landmark: List = list(landmark or [])
 
   def __len__(self):
-    # Protobuf messages have no len(); some user code calls len(hand.landmark)
-    # which still works. len(hand) is kept for convenience.
+    # Protobuf messages have no len(); len(hand) is a convenience on top of
+    # len(hand.landmark), which old code uses.
     return len(self.landmark)
 
   @classmethod
@@ -141,7 +142,7 @@ class Classification(_Message):
     self.label = label or ""
     self.display_name = display_name or ""
 
-  def HasField(self, name):  # noqa: N802
+  def HasField(self, name):  # noqa: N802 - protobuf method name.
     if name == "display_name":
       return bool(self.display_name)
     if name in ("index", "score", "label"):
@@ -163,7 +164,7 @@ class RelativeBoundingBox(_Message):
     self.xmin, self.ymin = float(xmin), float(ymin)
     self.width, self.height = float(width), float(height)
 
-  def HasField(self, name):  # noqa: N802
+  def HasField(self, name):  # noqa: N802 - protobuf method name.
     return name in self._fields or super().HasField(name)
 
 
@@ -173,7 +174,7 @@ class RelativeKeypoint(_Message):
   def __init__(self, x=0.0, y=0.0):
     self.x, self.y = float(x), float(y)
 
-  def HasField(self, name):  # noqa: N802
+  def HasField(self, name):  # noqa: N802 - protobuf method name.
     return name in self._fields or super().HasField(name)
 
 
@@ -190,7 +191,7 @@ class LocationData(_Message):
     self.relative_bounding_box = relative_bounding_box or RelativeBoundingBox()
     self.relative_keypoints = list(relative_keypoints or [])
 
-  def HasField(self, name):  # noqa: N802
+  def HasField(self, name):  # noqa: N802 - protobuf method name.
     if name == "format":
       return True
     if name == "relative_bounding_box":
@@ -211,12 +212,15 @@ class Detection(_Message):
     self.score = [float(score)]
     self.location_data = location_data
 
-  def HasField(self, name):  # noqa: N802
+  def HasField(self, name):  # noqa: N802 - protobuf method name.
     if name == "location_data":
       return True
     return super().HasField(name)
 
 
-def message_to_dict(message: Any) -> dict:
-  """Drop-in for ``MessageToDict`` on results from this package."""
+def message_to_dict(message: Any, **_kwargs) -> dict:
+  """Return ``MessageToDict`` output for a result object from this package.
+
+  Extra keyword arguments that ``MessageToDict`` takes are accepted and ignored.
+  """
   return message.to_dict()

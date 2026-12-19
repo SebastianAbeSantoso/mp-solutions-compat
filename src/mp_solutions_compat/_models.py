@@ -1,6 +1,6 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
-"""Finds or downloads the MediaPipe Tasks model files, checking their SHA-256."""
-from __future__ import annotations
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
+"""Find or download the MediaPipe Tasks model files and check their SHA-256."""
 
 import hashlib
 import os
@@ -37,7 +37,7 @@ MODELS = {
 
 
 def cache_dir() -> pathlib.Path:
-  """MP_SOLUTIONS_COMPAT_MODELS, else ~/.cache/mp_solutions_compat."""
+  """Return the model folder: MP_SOLUTIONS_COMPAT_MODELS, else ~/.cache/mp_solutions_compat."""
   env = os.environ.get("MP_SOLUTIONS_COMPAT_MODELS")
   if env:
     return pathlib.Path(env).expanduser()
@@ -54,7 +54,7 @@ def _sha256(path: pathlib.Path) -> str:
 
 
 def model_path(name: str) -> str:
-  """Returns a local path to the model, downloading it once if needed."""
+  """Return a local path to the model, downloading it once if needed."""
   if name not in MODELS:
     raise KeyError(f"Unknown model {name!r}")
   rel, digest = MODELS[name]

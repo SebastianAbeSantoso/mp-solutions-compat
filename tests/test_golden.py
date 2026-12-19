@@ -1,8 +1,10 @@
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 """Compares the shim with results saved from mediapipe 0.10.21 (tests/golden).
 
 Known differences between the old graphs and the Tasks models are listed in
-KNOWN and skipped; everything else must match in counts and handedness labels,
-with landmarks close.
+KNOWN and skipped. Everything else must match in detection counts and
+handedness labels, and landmarks must be within the tolerances in TOL.
 """
 import json
 import math
@@ -16,7 +18,7 @@ import mediapipe as mp  # noqa: E402
 
 GOLDEN = json.loads((pathlib.Path(__file__).parent / "golden" / "old_static.json").read_text())
 
-# (image, what) pairs where the Tasks models disagree with the old graphs.
+# Pairs of (image, result) where the Tasks models disagree with the old graphs.
 KNOWN = {
     ("portrait.jpg", "hands"),               # old found a hand in folded arms; Tasks finds none
     ("cat.jpg", "holistic"),                 # Tasks holistic sees a pose in the cat photo
@@ -68,11 +70,12 @@ def test_hands(solutions, data_dir, image):
 @pytest.mark.parametrize("image", sorted(GOLDEN))
 def test_pose(solutions, data_dir, image):
   old = GOLDEN[image]["pose"]
-  r = solutions["pose"].process(_rgb(data_dir / image))
+  rgb = _rgb(data_dir / image)
+  r = solutions["pose"].process(rgb)
   assert (r.pose_landmarks is None) == (old["lm"] is None)
   if old["lm"]:
     assert _mean_dist(r.pose_landmarks, old["lm"][0]) < TOL["pose"]
-    assert r.segmentation_mask.shape == _rgb(data_dir / image).shape[:2]
+    assert r.segmentation_mask.shape == rgb.shape[:2]
     assert abs(float(r.segmentation_mask.mean()) - old["mask_mean"]) < 0.02
     assert not r.pose_landmarks.landmark[0].HasField("presence")
 

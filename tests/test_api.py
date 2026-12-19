@@ -1,3 +1,5 @@
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 """Checks that need no models: the import hook, result types and drawing."""
 import sys
 
@@ -60,3 +62,15 @@ def test_bad_input_raises_value_error():
   from mp_solutions_compat import _base
   with pytest.raises(ValueError):
     _base.to_mp_image(np.zeros((4, 4), np.uint8))
+
+
+def test_repr_escapes_quotes_and_backslashes():
+  c = _types.Classification(label='say "hi" \\ bye')
+  assert 'label: "say \\"hi\\" \\\\ bye"' in repr(c)
+
+
+def test_ignored_arguments_warn_once():
+  from mp_solutions_compat import _base
+  _base._warned.clear()
+  with pytest.warns(UserWarning, match="smooth_segmentation"):
+    _base.warn_once("t", "smooth_segmentation=False is not available")

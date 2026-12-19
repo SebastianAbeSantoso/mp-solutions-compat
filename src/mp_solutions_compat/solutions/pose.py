@@ -1,6 +1,9 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 # PoseLandmark is copied from MediaPipe (Copyright 2020 The MediaPipe Authors, Apache-2.0).
-"""mp.solutions.pose on top of the Tasks PoseLandmarker."""
+"""``mediapipe.solutions.pose`` built on the Tasks PoseLandmarker."""
+
+import collections
 import enum
 
 from mp_solutions_compat import _base, _types
@@ -45,12 +48,12 @@ class PoseLandmark(enum.IntEnum):
 
 
 _MODELS = {0: "pose_landmarker_lite.task", 1: "pose_landmarker_full.task", 2: "pose_landmarker_heavy.task"}
-_Result = _base.make_result(
+_Result = collections.namedtuple(
     "SolutionOutputs", ["pose_landmarks", "pose_world_landmarks", "segmentation_mask"])
 
 
 class Pose(_base.SolutionBase):
-  """MediaPipe Pose, same arguments and results as mediapipe 0.10.21."""
+  """MediaPipe Pose with the same arguments and results as mediapipe 0.10.21."""
 
   def __init__(self, static_image_mode=False, model_complexity=1, smooth_landmarks=True,
                enable_segmentation=False, smooth_segmentation=True,
@@ -61,6 +64,9 @@ class Pose(_base.SolutionBase):
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("pose_smooth", "smooth_landmarks=False is not available in the Tasks API; "
                       "video results are smoothed.")
+    if enable_segmentation and not smooth_segmentation and not static_image_mode:
+      _base.warn_once("pose_smooth_seg", "smooth_segmentation=False is not available in the "
+                      "Tasks API; the segmentation mask is used as the Tasks model returns it.")
     self._model = _MODELS[model_complexity]
     self._seg = bool(enable_segmentation)
     self._det = float(min_detection_confidence)
@@ -69,8 +75,8 @@ class Pose(_base.SolutionBase):
 
   def _create(self):
     import mediapipe as mp
-    V = mp.tasks.vision
-    return V.PoseLandmarker.create_from_options(V.PoseLandmarkerOptions(
+    vision = mp.tasks.vision
+    return vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
         base_options=_base.base_options(self._model),
         running_mode=self._running_mode,
         num_poses=1,
@@ -80,9 +86,14 @@ class Pose(_base.SolutionBase):
         output_segmentation_masks=self._seg))
 
   def process(self, image):
-    r = self._run(_base.to_mp_image(image), "detect", "detect_for_video")
-    if not r.pose_landmarks:
+    """Process an RGB image and return the pose landmarks, or None for each field."""
+    result = self._run(_base.to_mp_image(image), "detect", "detect_for_video")
+    if not result.pose_landmarks:
       return _Result(None, None, None)
-    mask = _base.mask_to_array(r.segmentation_masks[0]) if (self._seg and r.segmentation_masks) else None
-    return _Result(_types.NormalizedLandmarkList.from_tasks(r.pose_landmarks[0], presence=False),
-                   _types.LandmarkList.from_tasks(r.pose_world_landmarks[0], presence=False), mask)
+    mask = None
+    if self._seg and result.segmentation_masks:
+      mask = _base.mask_to_array(result.segmentation_masks[0])
+    # The old pose landmarks had visibility but no presence field.
+    return _Result(
+        _types.NormalizedLandmarkList.from_tasks(result.pose_landmarks[0], presence=False),
+        _types.LandmarkList.from_tasks(result.pose_world_landmarks[0], presence=False), mask)

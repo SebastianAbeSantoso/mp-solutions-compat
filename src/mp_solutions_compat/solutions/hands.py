@@ -1,6 +1,9 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 # HandLandmark is copied from MediaPipe (Copyright 2020 The MediaPipe Authors, Apache-2.0).
-"""mp.solutions.hands on top of the Tasks HandLandmarker."""
+"""``mediapipe.solutions.hands`` built on the Tasks HandLandmarker."""
+
+import collections
 import enum
 
 from mp_solutions_compat import _base, _types, config
@@ -33,14 +36,15 @@ class HandLandmark(enum.IntEnum):
   PINKY_TIP = 20
 
 
-_Result = _base.make_result(
+_Result = collections.namedtuple(
     "SolutionOutputs", ["multi_hand_landmarks", "multi_hand_world_landmarks", "multi_handedness"])
 
 _SWAP = {"Left": "Right", "Right": "Left"}
 _INDEX = {"Left": 0, "Right": 1}
 
 
-def handedness_from_tasks(category) -> _types.ClassificationList:
+def handedness_from_tasks(category):
+  """Convert a Tasks handedness category to the old ClassificationList."""
   label = category.category_name or category.display_name or ""
   if config.legacy_handedness:
     label = _SWAP.get(label, label)
@@ -49,7 +53,7 @@ def handedness_from_tasks(category) -> _types.ClassificationList:
 
 
 class Hands(_base.SolutionBase):
-  """MediaPipe Hands, same arguments and results as mediapipe 0.10.21."""
+  """MediaPipe Hands with the same arguments and results as mediapipe 0.10.21."""
 
   def __init__(self, static_image_mode=False, max_num_hands=2, model_complexity=1,
                min_detection_confidence=0.5, min_tracking_confidence=0.5):
@@ -66,8 +70,8 @@ class Hands(_base.SolutionBase):
 
   def _create(self):
     import mediapipe as mp
-    V = mp.tasks.vision
-    return V.HandLandmarker.create_from_options(V.HandLandmarkerOptions(
+    vision = mp.tasks.vision
+    return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
         base_options=_base.base_options("hand_landmarker.task"),
         running_mode=self._running_mode,
         num_hands=self._num,
@@ -76,11 +80,14 @@ class Hands(_base.SolutionBase):
         min_tracking_confidence=self._trk))
 
   def process(self, image):
-    """Takes an RGB numpy image; returns multi_hand_landmarks and friends, or None for each."""
-    r = self._run(_base.to_mp_image(image), "detect", "detect_for_video")
-    if not r.hand_landmarks:
+    """Process an RGB image and return the landmarks and handedness of each hand.
+
+    Each field is None when no hand is found.
+    """
+    result = self._run(_base.to_mp_image(image), "detect", "detect_for_video")
+    if not result.hand_landmarks:
       return _Result(None, None, None)
     return _Result(
-        [_types.NormalizedLandmarkList.from_tasks(h) for h in r.hand_landmarks],
-        [_types.LandmarkList.from_tasks(h) for h in r.hand_world_landmarks],
-        [handedness_from_tasks(h[0]) for h in r.handedness])
+        [_types.NormalizedLandmarkList.from_tasks(hand) for hand in result.hand_landmarks],
+        [_types.LandmarkList.from_tasks(hand) for hand in result.hand_world_landmarks],
+        [handedness_from_tasks(categories[0]) for categories in result.handedness])

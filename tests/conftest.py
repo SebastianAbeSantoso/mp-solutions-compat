@@ -1,3 +1,5 @@
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 import os
 import pathlib
 import urllib.request

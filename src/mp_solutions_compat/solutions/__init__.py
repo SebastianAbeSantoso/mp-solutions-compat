@@ -1,4 +1,5 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
 """The old ``mediapipe.solutions`` package, rebuilt on the MediaPipe Tasks API."""
 from mp_solutions_compat.solutions import drawing_styles  # noqa: F401
 from mp_solutions_compat.solutions import drawing_utils  # noqa: F401

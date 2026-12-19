@@ -1,13 +1,13 @@
-# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
-"""Runs from mp_solutions_compat.pth at interpreter start. It lives outside the
+# Copyright 2026 The mp-solutions-compat authors.
+# SPDX-License-Identifier: Apache-2.0
+"""Startup hook, run from mp_solutions_compat.pth when Python starts. It lives outside the
 package so that starting Python does not import mediapipe.
 
-It adds a light import hook that waits for ``mediapipe`` to be imported and then
+It adds an import hook that waits for ``mediapipe`` to be imported and then
 calls ``mp_solutions_compat.install()``. Nothing else is imported early.
 Set MP_SOLUTIONS_COMPAT_AUTO=0 to turn it off.
 """
 import importlib.abc
-import importlib.machinery
 import os
 import sys
 
@@ -40,9 +40,9 @@ class _Finder(importlib.abc.MetaPathFinder):
       try:
         import mp_solutions_compat
         mp_solutions_compat.install()
-      except Exception as e:  # noqa: BLE001 - never break the user's import
+      except Exception as e:  # noqa: BLE001 - never break the user's import.
         import warnings
-        warnings.warn(f"mp_solutions_compat could not install: {e}")
+        warnings.warn(f"mp_solutions_compat could not install: {e}", stacklevel=2)
 
     loader.exec_module = exec_module
     return spec

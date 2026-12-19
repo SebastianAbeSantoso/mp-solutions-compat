@@ -31,9 +31,11 @@ from mp_solutions_compat import _types as detection_pb2
 from mp_solutions_compat import _types as landmark_pb2
 from mp_solutions_compat._types import LocationData as _LocationData
 
-# Modified for mp-solutions-compat: proto types replaced by plain objects, and
-# draw_landmarks / plot_landmarks also accept a plain list of landmarks (as the
-# Tasks API returns).
+# Changed for mp-solutions-compat: protobuf types are replaced by this package's
+# plain objects, draw_landmarks and plot_landmarks also accept a plain list of
+# landmarks (as the Tasks API returns), OpenCV and matplotlib are imported only
+# if installed, and a few docstring typos are fixed. Everything else, including
+# the DrawingSpec default arguments and the TODO below, is kept as upstream.
 
 
 def _points(landmark_list):
@@ -90,7 +92,7 @@ def draw_detection(
     detection: detection_pb2.Detection,
     keypoint_drawing_spec: DrawingSpec = DrawingSpec(color=RED_COLOR),
     bbox_drawing_spec: DrawingSpec = DrawingSpec()):
-  """Draws the detction bounding box and keypoints on the image.
+  """Draws the detection bounding box and keypoints on the image.
 
   Args:
     image: A three channel BGR image represented as numpy ndarray.
@@ -101,7 +103,7 @@ def draw_detection(
       drawing settings such as color and line thickness.
 
   Raises:
-    ValueError: If one of the followings:
+    ValueError: If one of the following:
       a) If the input image is not three channel BGR.
       b) If the location data is not relative data.
   """
@@ -114,7 +116,7 @@ def draw_detection(
   location = detection.location_data
   if location.format != _LocationData.RELATIVE_BOUNDING_BOX:
     raise ValueError(
-        'LocationData must be relative for this drawing funtion to work.')
+        'LocationData must be relative for this drawing function to work.')
   # Draws keypoints.
   for keypoint in location.relative_keypoints:
     keypoint_px = _normalized_to_pixel_coordinates(keypoint.x, keypoint.y,
@@ -165,12 +167,12 @@ def draw_landmarks(
       settings such as color and line thickness. If this argument is explicitly
       set to None, no landmark connections will be drawn.
     is_drawing_landmarks: Whether to draw landmarks. If set false, skip drawing
-      landmarks, only contours will be drawed.
+      landmarks, only contours will be drawn.
 
   Raises:
-    ValueError: If one of the followings:
+    ValueError: If one of the following:
       a) If the input image is not three channel BGR.
-      b) If any connetions contain invalid landmark index.
+      b) If any connections contain invalid landmark index.
   """
   if not landmark_list:
     return
@@ -239,7 +241,7 @@ def draw_axis(image: np.ndarray,
       settings such as line thickness.
 
   Raises:
-    ValueError: If one of the followings:
+    ValueError: If one of the following:
       a) If the input image is not three channel BGR.
   """
   if image.shape[2] != _BGR_CHANNELS:

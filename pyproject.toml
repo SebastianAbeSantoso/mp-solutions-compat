@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "mp-solutions-compat"
 version = "0.1.0.dev0"
-description = "Unofficial: brings back mediapipe.solutions (Hands, Pose, FaceMesh, ...) on MediaPipe 0.10.30+ and new Python versions"
+description = "Unofficial: brings back mediapipe.solutions (Hands, Pose, FaceMesh, and more) on MediaPipe 1.x and new Python versions"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"
-dependencies = ["mediapipe>=0.10.30", "numpy"]
+dependencies = ["mediapipe>=1.0", "numpy"]
 keywords = ["mediapipe", "solutions", "hands", "pose", "face mesh", "compatibility"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -26,3 +26,16 @@ packages = ["src/mp_solutions_compat"]
 [tool.hatch.build.targets.wheel.force-include]
 "src/mp_solutions_compat.pth" = "mp_solutions_compat.pth"
 "src/_mp_solutions_compat_hook.py" = "_mp_solutions_compat_hook.py"
+
+[tool.ruff]
+line-length = 100
+indent-width = 2
+extend-exclude = ["tests/scripts"]  # written like old tutorial scripts on purpose
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "BLE", "N"]
+ignore = ["N802", "N812", "N999"]
+
+[tool.ruff.lint.per-file-ignores]
+# Copied from MediaPipe 0.10.21: DrawingSpec defaults kept so signatures match the old API.
+"src/mp_solutions_compat/solutions/drawing_utils.py" = ["B008"]

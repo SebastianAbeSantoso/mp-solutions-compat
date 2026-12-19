@@ -41,7 +41,3 @@ extend-exclude = ["tests/scripts"]  # written like old tutorial scripts on purpo
 [tool.ruff.lint]
 select = ["F", "E9", "B", "BLE", "N"]
 ignore = ["N802", "N812", "N999"]
-
-[tool.ruff.lint.per-file-ignores]
-# Copied from MediaPipe 0.10.21: DrawingSpec defaults kept so signatures match the old API.
-"src/mp_solutions_compat/solutions/drawing_utils.py" = ["B008"]

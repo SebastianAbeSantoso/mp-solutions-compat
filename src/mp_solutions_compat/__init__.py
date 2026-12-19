@@ -38,7 +38,7 @@ def install(force: bool = False) -> bool:
   import mediapipe as mp
   if _has_real_solutions(mp) and not force:
     return False
-  from mp_solutions_compat import _types, solutions
+  from mp_solutions_compat import solutions
 
   mp.solutions = solutions
   sys.modules["mediapipe.solutions"] = solutions
@@ -55,22 +55,37 @@ def install(force: bool = False) -> bool:
     sys.modules[f"mediapipe.solutions.{name}"] = mod
     sys.modules[f"mediapipe.python.solutions.{name}"] = mod
 
-  # Old code often builds landmark lists to draw with
-  # ``from mediapipe.framework.formats import landmark_pb2``; point it at the plain types.
-  if "mediapipe.framework" not in sys.modules:
-    fw = types.ModuleType("mediapipe.framework")
-    fw.__path__ = []
-    formats = types.ModuleType("mediapipe.framework.formats")
-    formats.__path__ = []
-    for n in ("landmark_pb2", "classification_pb2", "detection_pb2", "location_data_pb2"):
-      setattr(formats, n, _types)
-      sys.modules[f"mediapipe.framework.formats.{n}"] = _types
-    fw.formats = formats
-    sys.modules["mediapipe.framework"] = fw
-    sys.modules["mediapipe.framework.formats"] = formats
-    mp.framework = fw
+  _install_format_aliases(mp)
   _patch_json_format()
   return True
+
+
+def _format_module(parent, name, fallback=None):
+  """Prefer native modules and propagate failures inside existing modules."""
+  fullname = f"{parent.__name__}.{name}"
+  module = sys.modules.get(fullname)
+  if module is None:
+    try:
+      module = importlib.import_module(fullname)
+    except ModuleNotFoundError as exc:
+      if exc.name != fullname:
+        raise
+      module = fallback
+      if module is None:
+        module = types.ModuleType(fullname)
+        module.__path__ = []
+      sys.modules[fullname] = module
+  setattr(parent, name, module)
+  return module
+
+
+def _install_format_aliases(mp):
+  from mp_solutions_compat import _types
+
+  framework = _format_module(mp, "framework")
+  formats = _format_module(framework, "formats")
+  for name in ("landmark_pb2", "classification_pb2", "detection_pb2", "location_data_pb2"):
+    _format_module(formats, name, _types)
 
 
 def _patch_json_format():

@@ -15,7 +15,7 @@
 
 import dataclasses
 import math
-from typing import List, Mapping, Optional, Tuple, Union
+from typing import Any, List, Mapping, Optional, Tuple, Union
 
 try:
   import cv2
@@ -37,8 +37,7 @@ from mp_solutions_compat._types import LocationData as _LocationData
 # generator of landmarks (as the Tasks API returns); a wrong image shape raises an
 # error that is both ValueError and IndexError; OpenCV and matplotlib are imported
 # only if installed; a few docstring typos are fixed; and config.drawing_fixes
-# (off by default) draws points outside the image. Everything else, including the
-# DrawingSpec default arguments, is kept as upstream.
+# (off by default) draws points outside the image. Default drawing specs are created per call.
 
 
 def _points(landmark_list):
@@ -61,6 +60,7 @@ def _has(landmark, name):
     return landmark.HasField(name)
   return getattr(landmark, name, None) is not None
 
+_DEFAULT: Any = object()  # Explicit None disables landmark or connection drawing.
 _PRESENCE_THRESHOLD = 0.5
 _VISIBILITY_THRESHOLD = 0.5
 _BGR_CHANNELS = 3
@@ -110,8 +110,8 @@ def _normalized_to_pixel_coordinates(
 def draw_detection(
     image: np.ndarray,
     detection: detection_pb2.Detection,
-    keypoint_drawing_spec: DrawingSpec = DrawingSpec(color=RED_COLOR),
-    bbox_drawing_spec: DrawingSpec = DrawingSpec()):
+    keypoint_drawing_spec: Optional[DrawingSpec] = None,
+    bbox_drawing_spec: Optional[DrawingSpec] = None):
   """Draws the detection bounding box and keypoints on the image.
 
   Args:
@@ -135,6 +135,10 @@ def draw_detection(
   if location.format != _LocationData.RELATIVE_BOUNDING_BOX:
     raise ValueError(
         'LocationData must be relative for this drawing function to work.')
+  if keypoint_drawing_spec is None:
+    keypoint_drawing_spec = DrawingSpec(color=RED_COLOR)
+  if bbox_drawing_spec is None:
+    bbox_drawing_spec = DrawingSpec()
   # Draws keypoints.
   for keypoint in location.relative_keypoints:
     keypoint_px = _normalized_to_pixel_coordinates(keypoint.x, keypoint.y,
@@ -162,10 +166,10 @@ def draw_landmarks(
     connections: Optional[List[Tuple[int, int]]] = None,
     landmark_drawing_spec: Optional[
         Union[DrawingSpec, Mapping[int, DrawingSpec]]
-    ] = DrawingSpec(color=RED_COLOR),
+    ] = _DEFAULT,
     connection_drawing_spec: Union[
-        DrawingSpec, Mapping[Tuple[int, int], DrawingSpec]
-    ] = DrawingSpec(),
+        DrawingSpec, Mapping[Tuple[int, int], DrawingSpec], None
+    ] = _DEFAULT,
     is_drawing_landmarks: bool = True,
 ):
   """Draws the landmarks and the connections on the image.
@@ -194,6 +198,10 @@ def draw_landmarks(
   """
   if not landmark_list:
     return
+  if landmark_drawing_spec is _DEFAULT:
+    landmark_drawing_spec = DrawingSpec(color=RED_COLOR)
+  if connection_drawing_spec is _DEFAULT:
+    connection_drawing_spec = DrawingSpec()
   image_rows, image_cols = _image_shape(image)
   landmarks = list(_points(landmark_list))
   idx_to_coordinates = {}
@@ -207,7 +215,7 @@ def draw_landmarks(
                                                    image_cols, image_rows)
     if landmark_px:
       idx_to_coordinates[idx] = landmark_px
-  if connections:
+  if connections and connection_drawing_spec is not None:
     num_landmarks = len(landmarks)
     # Draws the connections if the start and end landmarks are both visible.
     for connection in connections:
@@ -244,7 +252,7 @@ def draw_axis(image: np.ndarray,
               focal_length: Tuple[float, float] = (1.0, 1.0),
               principal_point: Tuple[float, float] = (0.0, 0.0),
               axis_length: float = 0.1,
-              axis_drawing_spec: DrawingSpec = DrawingSpec()):
+              axis_drawing_spec: Optional[DrawingSpec] = None):
   """Draws the 3D axis on the image.
 
   Args:
@@ -262,6 +270,8 @@ def draw_axis(image: np.ndarray,
       a) If the input image is not three channel BGR.
   """
   image_rows, image_cols = _image_shape(image)
+  if axis_drawing_spec is None:
+    axis_drawing_spec = DrawingSpec()
   # Create axis points in camera coordinate frame.
   axis_world = np.float32([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
   axis_cam = np.matmul(rotation, axis_length * axis_world.T).T + translation
@@ -294,10 +304,8 @@ def _normalize_color(color):
 
 def plot_landmarks(landmark_list: landmark_pb2.NormalizedLandmarkList,
                    connections: Optional[List[Tuple[int, int]]] = None,
-                   landmark_drawing_spec: DrawingSpec = DrawingSpec(
-                       color=RED_COLOR, thickness=5),
-                   connection_drawing_spec: DrawingSpec = DrawingSpec(
-                       color=BLACK_COLOR, thickness=5),
+                   landmark_drawing_spec: Optional[DrawingSpec] = None,
+                   connection_drawing_spec: Optional[DrawingSpec] = None,
                    elevation: int = 10,
                    azimuth: int = 10):
   """Plot the landmarks and the connections in matplotlib 3d.
@@ -318,6 +326,10 @@ def plot_landmarks(landmark_list: landmark_pb2.NormalizedLandmarkList,
   """
   if not landmark_list:
     return
+  if landmark_drawing_spec is None:
+    landmark_drawing_spec = DrawingSpec(color=RED_COLOR, thickness=5)
+  if connection_drawing_spec is None:
+    connection_drawing_spec = DrawingSpec(color=BLACK_COLOR, thickness=5)
   plt.figure(figsize=(10, 10))
   ax = plt.axes(projection='3d')
   ax.view_init(elev=elevation, azim=azimuth)

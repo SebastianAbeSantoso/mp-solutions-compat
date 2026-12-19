@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 (unreleased)
+
+- Drawing helpers now create default drawing styles per call. User-provided
+  `DrawingSpec` instances remain mutable.
+- Passing `connection_drawing_spec=None` to `draw_landmarks` now suppresses connections.
+- Preserve native MediaPipe framework and format modules when installing missing aliases.
+
 ## 0.1.0
 
 Settings (off by default, so old behavior is kept): `drawing_fixes` and

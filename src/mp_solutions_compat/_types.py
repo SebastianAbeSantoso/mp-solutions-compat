@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Plain Python replacements for the protobuf messages that MediaPipe Solutions returned.
 
-MediaPipe 1.x no longer ships these protos, so results are rebuilt with plain
+MediaPipe 0.10.30 and later no longer ship these protos, so results are rebuilt with plain
 Python objects that keep the same attribute names: ``hand.landmark[8].x``,
 ``detection.location_data.relative_bounding_box.xmin``,
 ``handedness.classification[0].label`` and so on. ``HasField`` is supported for

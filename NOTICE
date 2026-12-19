@@ -1,0 +1,10 @@
+mp-solutions-compat
+Copyright 2026 The mp-solutions-compat authors.
+
+This product includes code from MediaPipe (https://github.com/google-ai-edge/mediapipe),
+Copyright The MediaPipe Authors, licensed under the Apache License 2.0:
+the landmark connection lists, the landmark enums, drawing_utils.py and
+drawing_styles.py (modified to drop protobuf types).
+
+This project is not made by, endorsed by or affiliated with Google.
+MediaPipe is a trademark of Google LLC.

@@ -1,0 +1,83 @@
+# Copyright 2026 The mp-solutions-compat authors. Apache-2.0.
+"""Finds or downloads the MediaPipe Tasks model files, checking their SHA-256."""
+from __future__ import annotations
+
+import hashlib
+import os
+import pathlib
+import shutil
+import tempfile
+import urllib.request
+
+_BASE = "https://storage.googleapis.com/mediapipe-models/"
+
+# name -> (path under the MediaPipe models bucket, sha256 of the version tested)
+MODELS = {
+    "hand_landmarker.task": ("hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
+                             "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"),
+    "pose_landmarker_lite.task": ("pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+                                  "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"),
+    "pose_landmarker_full.task": ("pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+                                  "4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad"),
+    "pose_landmarker_heavy.task": ("pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task",
+                                   "64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b"),
+    "face_landmarker.task": ("face_landmarker/face_landmarker/float16/latest/face_landmarker.task",
+                             "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"),
+    "blaze_face_short_range.tflite": ("face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite",
+                                      "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f"),
+    "blaze_face_full_range.tflite": ("face_detector/blaze_face_full_range/float16/latest/blaze_face_full_range.tflite",
+                                     "3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b"),
+    "selfie_segmenter.tflite": ("image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
+                                "191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b"),
+    "selfie_segmenter_landscape.tflite": ("image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite",
+                                          "490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e"),
+    "holistic_landmarker.task": ("holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task",
+                                 "e2dab61191e2dcd0a15f943d8e3ed1dce13c82dfa597b9dd39f562975a50c3f8"),
+}
+
+
+def cache_dir() -> pathlib.Path:
+  """MP_SOLUTIONS_COMPAT_MODELS, else ~/.cache/mp_solutions_compat."""
+  env = os.environ.get("MP_SOLUTIONS_COMPAT_MODELS")
+  if env:
+    return pathlib.Path(env).expanduser()
+  base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+  return pathlib.Path(base) / "mp_solutions_compat"
+
+
+def _sha256(path: pathlib.Path) -> str:
+  h = hashlib.sha256()
+  with open(path, "rb") as f:
+    for chunk in iter(lambda: f.read(1 << 20), b""):
+      h.update(chunk)
+  return h.hexdigest()
+
+
+def model_path(name: str) -> str:
+  """Returns a local path to the model, downloading it once if needed."""
+  if name not in MODELS:
+    raise KeyError(f"Unknown model {name!r}")
+  rel, digest = MODELS[name]
+  target = cache_dir() / name
+  if target.exists():
+    return str(target)
+  if os.environ.get("MP_SOLUTIONS_COMPAT_OFFLINE"):
+    raise FileNotFoundError(
+        f"{name} is not in {cache_dir()} and MP_SOLUTIONS_COMPAT_OFFLINE is set. "
+        f"Download {_BASE + rel} and put it there.")
+  target.parent.mkdir(parents=True, exist_ok=True)
+  fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".part")
+  os.close(fd)
+  try:
+    with urllib.request.urlopen(_BASE + rel, timeout=60) as r, open(tmp, "wb") as f:
+      shutil.copyfileobj(r, f)
+    got = _sha256(pathlib.Path(tmp))
+    if got != digest and not os.environ.get("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS"):
+      raise RuntimeError(
+          f"{name} downloaded with SHA-256 {got}, expected {digest}. Google may have "
+          "published a new version. Set MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1 to accept it.")
+    os.replace(tmp, target)
+  finally:
+    if os.path.exists(tmp):
+      os.remove(tmp)
+  return str(target)

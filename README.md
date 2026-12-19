@@ -1,0 +1,101 @@
+# mp-solutions-compat
+
+**Unofficial.** Brings back `mediapipe.solutions` (Hands, Pose, Face Mesh, Face
+Detection, Selfie Segmentation, Holistic and the drawing helpers) on MediaPipe
+0.10.30 and later, so old scripts run on new Python versions without edits.
+
+Not made by, endorsed by or affiliated with Google.
+
+## Why
+
+MediaPipe 0.10.30 (December 2025) removed the Solutions API from the Python
+package. Every tutorial that starts with `mp.solutions.hands.Hands()` now fails
+with `AttributeError: module 'mediapipe' has no attribute 'solutions'`. The only
+fixes were to rewrite the code for the Tasks API or to pin `mediapipe==0.10.21`,
+which has no wheels for Python 3.13 or later.
+
+This package rebuilds the old API on top of the Tasks API that MediaPipe still
+ships.
+
+## Install
+
+```bash
+pip install mp-solutions-compat
+```
+
+That's it. Your existing code keeps working:
+
+```python
+import cv2
+import mediapipe as mp
+
+with mp.solutions.hands.Hands(static_image_mode=True) as hands:
+    results = hands.process(cv2.cvtColor(cv2.imread("hand.jpg"), cv2.COLOR_BGR2RGB))
+    for hand in results.multi_hand_landmarks or []:
+        print(hand.landmark[mp.solutions.hands.HandLandmark.INDEX_FINGER_TIP])
+```
+
+A small startup hook adds `mediapipe.solutions` when `mediapipe` is imported.
+If you turn it off (`MP_SOLUTIONS_COMPAT_AUTO=0`), add `import mp_solutions_compat`
+before `import mediapipe`.
+
+On headless Linux, MediaPipe 1.x needs `libegl1` and `libgles2`
+(`sudo apt-get install libegl1 libgles2`).
+
+## What's supported
+
+| Old API | Built on | Notes |
+|---|---|---|
+| `hands.Hands` | `HandLandmarker` | `model_complexity=0` uses the full model (warns once) |
+| `pose.Pose` | `PoseLandmarker` lite / full / heavy | `smooth_landmarks=False` not available |
+| `face_mesh.FaceMesh` | `FaceLandmarker` | `refine_landmarks=False` gives 468 points as before |
+| `face_detection.FaceDetection` | `FaceDetector` short / full range | |
+| `selfie_segmentation.SelfieSegmentation` | `ImageSegmenter` (selfie models) | |
+| `holistic.Holistic` | `HolisticLandmarker` | one model, `model_complexity` ignored |
+| `drawing_utils`, `drawing_styles` | copied from MediaPipe 0.10.21 | also accept plain landmark lists |
+| `mediapipe.python.solutions`, `mediapipe.framework.formats.landmark_pb2` | aliases | for older import styles |
+| `objectron` | not supported | no Tasks replacement |
+
+Results have the same field names and shapes as before:
+`multi_hand_landmarks[i].landmark[j].x`, `multi_handedness[i].classification[0].label`,
+`detection.location_data.relative_bounding_box`, `segmentation_mask` as a
+float32 HxW array, `HasField("visibility")`, and `MessageToDict` works on them.
+
+## How close are the results?
+
+The test suite compares the shim with results saved from mediapipe 0.10.21 on
+MediaPipe's own test photos and on short videos:
+
+- Hands, Pose, Face Mesh: same number of detections, mean landmark difference
+  under 1.5% of image width; every handedness label matches.
+- Video mode: 30-frame runs differ by at most 0.012 of image width.
+- Speed per frame is about the same as 0.10.21.
+
+Known differences, because the Tasks models are not identical to the old graphs:
+
+- Detection near the threshold can differ (the old Hands found a hand in folded
+  arms that the Tasks model doesn't).
+- Holistic misses small faces in full-body shots, and may see a pose in
+  non-human photos.
+- Handedness: the old API labelled hands as if the image were a mirrored
+  selfie. The shim keeps the old labels. Set `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks`
+  to get the Tasks labels (the person's real hand).
+
+## Models
+
+Models download once from MediaPipe's model storage to
+`~/.cache/mp_solutions_compat` and are checked against a SHA-256.
+
+- `MP_SOLUTIONS_COMPAT_MODELS=/some/dir` uses another folder.
+- `MP_SOLUTIONS_COMPAT_OFFLINE=1` never downloads.
+- `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1` accepts a newer model if Google
+  updates one.
+
+## Migrating properly
+
+This package is a bridge. For new code, the Tasks API is the supported path:
+see MediaPipe's Python guides for the Hand, Pose, Face and Holistic landmarkers.
+
+## Licence
+
+Apache-2.0. Includes code from MediaPipe (Apache-2.0); see NOTICE.

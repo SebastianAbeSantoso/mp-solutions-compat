@@ -94,8 +94,10 @@ Use `static_image_mode=True` for independent photos. By default, Holistic
 rebuilds its graph between photos to clear tracking state. For batches of
 photos, set `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1` to run Pose and Holistic
 in parallel. This experimental mode uses Pose for body landmarks and masks
-and Holistic for hands and faces. It uses more memory and may change hand
-detections. Heavy and video mode retain the standard processing path.
+and Holistic for hands and faces. With Heavy (`model_complexity=2`), it
+retries a photo once with a fresh Holistic graph when wrist visibility
+suggests the previous photo may affect hand detection. Parallel processing
+uses more memory and may still change hand detections. Video mode is unchanged.
 
 If MediaPipe lacks a Holistic mask option, `enable_segmentation=True` uses
 a separate Pose task with the same detector and landmark models. No extra
@@ -113,7 +115,7 @@ legacy behavior.
 | `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks` | Use Tasks handedness labels instead of the mirrored selfie convention. |
 | `MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1` | Clip partially visible drawing elements at image boundaries. |
 | `MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1` | Scale float images in the range 0–1 to 0–255 before inference. |
-| `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1` | Enable parallel processing for static Holistic Lite and Full. |
+| `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1` | Enable parallel processing for static Holistic Lite, Full, and Heavy. |
 | `MP_SOLUTIONS_COMPAT_MODELS` | Set the directory for downloaded or preloaded models. |
 | `MP_SOLUTIONS_COMPAT_OFFLINE=1` | Load models from disk only. |
 | `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1` | Accept files whose SHA-256 differs from the expected value. Use only with independently verified models. |

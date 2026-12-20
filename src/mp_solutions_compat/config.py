@@ -20,7 +20,7 @@ drawing_fixes (default False)
   clipped at its edges. Environment: MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1.
 
 holistic_hybrid (default False)
-  Run Pose and Holistic in parallel for static Lite and Full images.
+  Run Pose and Holistic in parallel for static images at all complexity levels.
   Environment: MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1.
 
 scale_float_images (default False)

@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Added optional parallel inference for batches of independent photos with
-  Holistic Lite and Full. Enable it with `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1`.
+  Holistic Lite, Full, and Heavy. Enable it with `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1`.
+  Heavy selectively retries photos to reduce hand detection errors caused by
+  wrist visibility carried over from previous photos.
 - Holistic can now return segmentation masks through Pose when MediaPipe
   lacks a native Holistic mask option. Video masks may differ during motion.
 

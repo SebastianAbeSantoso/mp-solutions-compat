@@ -33,6 +33,24 @@ _CONFIDENCE_GROUPS = (
 )
 
 
+def _retry_hands(result, pose):
+  """Check whether smoothed wrist visibility could change a hand detection."""
+  if not pose.pose_landmarks:
+    return False
+  if not result.pose_landmarks:
+    return True
+  # Heavy hand detection changes near 0.1 in observed Tasks builds.
+  for wrist, hand in ((PoseLandmark.LEFT_WRIST, result.left_hand_landmarks),
+                      (PoseLandmark.RIGHT_WRIST, result.right_hand_landmarks)):
+    tracked = result.pose_landmarks[wrist].visibility
+    current = pose.pose_landmarks[0][wrist].visibility
+    if tracked is None or current is None:
+      return True
+    if tracked < 0.1 <= current or (hand and current < 0.1 <= tracked):
+      return True
+  return False
+
+
 class Holistic(_base.SolutionBase):
   """MediaPipe Holistic with the same arguments and results as mediapipe 0.10.21."""
 
@@ -43,8 +61,7 @@ class Holistic(_base.SolutionBase):
     super().__init__(static_image_mode)
     _base.validate_choice("model_complexity", model_complexity, _POSE_MODELS)
     self._complexity = model_complexity
-    # Reusing Heavy can change hand detections even after a blank frame.
-    self._hybrid = self._static and model_complexity != 2 and config.holistic_hybrid
+    self._hybrid = self._static and config.holistic_hybrid
     self._pose_task = None
     self._worker = None
     self._blank = None
@@ -99,8 +116,8 @@ class Holistic(_base.SolutionBase):
             f"holistic_opt_{names[0]}",
             f"This MediaPipe version does not expose Holistic {label}; "
             "the configured confidence threshold is ignored.")
-    return vision.HolisticLandmarker.create_from_options(
-        vision.HolisticLandmarkerOptions(**options))
+    self._options = vision.HolisticLandmarkerOptions(**options)
+    return vision.HolisticLandmarker.create_from_options(self._options)
 
   def _create_pose(self, vision):
     from mp_solutions_compat._bundles import holistic_pose_options
@@ -120,6 +137,7 @@ class Holistic(_base.SolutionBase):
     return vision.PoseLandmarker.create_from_options(options)
 
   def _close_task(self):
+    self._options = None
     worker = getattr(self, "_worker", None)
     if worker is not None:
       worker.shutdown()
@@ -141,10 +159,16 @@ class Holistic(_base.SolutionBase):
       try:
         if self._used:
           self._task.detect(self._blank)
-        self._used = True
         result = self._task.detect(image)
       finally:
         pose = future.result()
+      if self._used and self._complexity == 2 and _retry_hands(result, pose):
+        # The independent Pose result is still valid. Only replace Holistic.
+        landmarker = type(self._task)
+        super()._close_task()
+        self._task = landmarker.create_from_options(self._options)
+        result = self._task.detect(image)
+      self._used = True
       return result, pose
 
     if self._static:

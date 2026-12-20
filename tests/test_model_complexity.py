@@ -263,10 +263,19 @@ def test_hybrid_matches_fresh_graph(data_dir, monkeypatch, level):
     refs = [fresh.process(image) for image in images]
   monkeypatch.setattr(config, "holistic_hybrid", True)
   with mp.solutions.holistic.Holistic(**opts) as hybrid:
-    task = hybrid._task
-    for i in (0, 1, 0):
+    for i in (0, 0, 1, 1, 0):
+      task = hybrid._task
+      previous = hybrid._image_size
+      size = images[i].shape[:2]
       _assert_same_result(hybrid.process(images[i]), refs[i])
-      assert hybrid._task is task
+      if previous is None or previous == size:
+        assert hybrid._task is task
+      else:
+        assert hybrid._task is not task
+      if previous == size:
+        assert (hybrid._blank.height, hybrid._blank.width) == size
+      else:
+        assert hybrid._blank is None
     hybrid.reset()
     _assert_same_result(hybrid.process(images[1]), refs[1])
   assert hybrid._worker is None and hybrid._pose_task is None

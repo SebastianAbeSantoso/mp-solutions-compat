@@ -108,7 +108,6 @@ class Holistic(_base.SolutionBase):
     if self._hybrid or (self._seg and mask_options.isdisjoint(options)):
       self._pose_task = self._create_pose(vision)
       if self._hybrid:
-        self._blank = _base.to_mp_image(np.zeros((64, 64, 3), dtype=np.uint8))
         self._worker = ThreadPoolExecutor(max_workers=1)
     for label, names in _CONFIDENCE_GROUPS:
       if not any(name in options for name in names):
@@ -151,22 +150,35 @@ class Holistic(_base.SolutionBase):
     finally:
       super()._close_task()
 
+  def _restart_holistic(self):
+    landmarker = type(self._task)
+    super()._close_task()
+    self._task = landmarker.create_from_options(self._options)
+    self._used = False
+
   def _detect(self, image):
     if self._hybrid:
+      # Older Holistic graphs smooth masks internally even without mask output.
+      size = (image.height, image.width)
+      if size != self._image_size:
+        if self._used:
+          self._restart_holistic()
+        self._image_size = size
+        self._blank = None
       # A blank frame clears the tracking ROI but leaves pose smoothing active.
       # A separate IMAGE task supplies independent landmarks and masks.
       future = self._worker.submit(self._pose_task.detect, image)
       try:
         if self._used:
+          if self._blank is None:
+            self._blank = _base.to_mp_image(np.zeros((*size, 3), dtype=np.uint8))
           self._task.detect(self._blank)
         result = self._task.detect(image)
       finally:
         pose = future.result()
       if self._used and self._complexity == 2 and _retry_hands(result, pose):
         # The independent Pose result is still valid. Only replace Holistic.
-        landmarker = type(self._task)
-        super()._close_task()
-        self._task = landmarker.create_from_options(self._options)
+        self._restart_holistic()
         result = self._task.detect(image)
       self._used = True
       return result, pose

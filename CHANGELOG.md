@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Added optional parallel inference for batches of independent photos with
   Holistic Lite, Full, and Heavy. Enable it with `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1`.

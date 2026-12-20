@@ -3,8 +3,11 @@
 """``mediapipe.solutions.holistic`` built on the Tasks HolisticLandmarker."""
 
 import collections
+from concurrent.futures import ThreadPoolExecutor
 
-from mp_solutions_compat import _base, _types
+import numpy as np
+
+from mp_solutions_compat import _base, _types, config
 from mp_solutions_compat.solutions.face_mesh import FACEMESH_NUM_LANDMARKS
 from mp_solutions_compat.solutions.face_mesh import face_from_tasks
 from mp_solutions_compat.solutions.face_mesh_connections import FACEMESH_CONTOURS  # noqa: F401 - re-export.
@@ -40,6 +43,11 @@ class Holistic(_base.SolutionBase):
     super().__init__(static_image_mode)
     _base.validate_choice("model_complexity", model_complexity, _POSE_MODELS)
     self._complexity = model_complexity
+    # Reusing Heavy can change hand detections even after a blank frame.
+    self._hybrid = self._static and model_complexity != 2 and config.holistic_hybrid
+    self._pose_task = None
+    self._worker = None
+    self._blank = None
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("holistic_smooth", "smooth_landmarks=False is not available in the "
                       "Tasks API; video results are smoothed.")
@@ -77,11 +85,14 @@ class Holistic(_base.SolutionBase):
         min_pose_presence_confidence=self._trk,
         min_pose_landmarks_confidence=self._trk,
         min_hand_landmarks_confidence=self._trk,
-        output_pose_segmentation_masks=self._seg,
-        output_segmentation_mask=self._seg)
+        output_pose_segmentation_masks=self._seg and not self._hybrid,
+        output_segmentation_mask=self._seg and not self._hybrid)
     mask_options = {"output_pose_segmentation_masks", "output_segmentation_mask"}
-    if self._seg and mask_options.isdisjoint(options):
-      raise RuntimeError("This MediaPipe version does not expose Holistic segmentation masks.")
+    if self._hybrid or (self._seg and mask_options.isdisjoint(options)):
+      self._pose_task = self._create_pose(vision)
+      if self._hybrid:
+        self._blank = _base.to_mp_image(np.zeros((64, 64, 3), dtype=np.uint8))
+        self._worker = ThreadPoolExecutor(max_workers=1)
     for label, names in _CONFIDENCE_GROUPS:
       if not any(name in options for name in names):
         _base.warn_once(
@@ -91,32 +102,92 @@ class Holistic(_base.SolutionBase):
     return vision.HolisticLandmarker.create_from_options(
         vision.HolisticLandmarkerOptions(**options))
 
-  def process(self, image):
-    """Process an RGB image and return pose, hand and face landmarks, or None for each."""
-    mp_image = _base.to_mp_image(image)
-    if self._task is None:
-      raise ValueError("Closed solution graph.")
-    # Holistic can carry tracking and mask state across unrelated IMAGE calls.
+  def _create_pose(self, vision):
+    from mp_solutions_compat._bundles import holistic_pose_options
+    if not hasattr(vision, "PoseLandmarkerOptions") or not hasattr(vision, "PoseLandmarker"):
+      raise RuntimeError("The installed MediaPipe version does not provide PoseLandmarker.")
+    fields = getattr(vision.PoseLandmarkerOptions, "__dataclass_fields__", None)
+    if self._seg and fields is not None and "output_segmentation_masks" not in fields:
+      raise RuntimeError("This MediaPipe version does not expose Pose segmentation masks.")
+    model = _POSE_MODELS[self._complexity] if self._complexity else None
+    options = vision.PoseLandmarkerOptions(
+        base_options=holistic_pose_options(model),
+        running_mode=self._running_mode,
+        min_pose_detection_confidence=self._det,
+        min_pose_presence_confidence=self._trk,
+        min_tracking_confidence=self._trk,
+        output_segmentation_masks=self._seg)
+    return vision.PoseLandmarker.create_from_options(options)
+
+  def _close_task(self):
+    worker = getattr(self, "_worker", None)
+    if worker is not None:
+      worker.shutdown()
+      self._worker = None
+    self._blank = None
+    pose = getattr(self, "_pose_task", None)
+    self._pose_task = None
+    try:
+      if pose is not None:
+        pose.close()
+    finally:
+      super()._close_task()
+
+  def _detect(self, image):
+    if self._hybrid:
+      # A blank frame clears the tracking ROI but leaves pose smoothing active.
+      # A separate IMAGE task supplies independent landmarks and masks.
+      future = self._worker.submit(self._pose_task.detect, image)
+      try:
+        if self._used:
+          self._task.detect(self._blank)
+        self._used = True
+        result = self._task.detect(image)
+      finally:
+        pose = future.result()
+      return result, pose
+
     if self._static:
       if self._used:
         self.reset()
       self._used = True
     elif self._seg:
-      size = (mp_image.height, mp_image.width)
+      size = (image.height, image.width)
       if self._image_size is not None and size != self._image_size:
         self.reset()
       self._image_size = size
-    result = self._run(mp_image, "detect", "detect_for_video")
+    result = self._run(image, "detect", "detect_for_video")
+    if self._pose_task is None:
+      return result, None
+    if self._static:
+      return result, self._pose_task.detect(image)
+    return result, self._pose_task.detect_for_video(image, self._timestamp_ms)
+
+  def process(self, image):
+    """Process an RGB image and return pose, hand and face landmarks, or None for each."""
+    mp_image = _base.to_mp_image(image)
+    if self._task is None:
+      raise ValueError("Closed solution graph.")
+    result, extra = self._detect(mp_image)
 
     def hand(points):
       return _types.NormalizedLandmarkList.from_tasks(points) if points else None
 
     pose = world = None
-    if result.pose_landmarks:
-      # The old pose landmarks had visibility but no presence field.
-      pose = _types.NormalizedLandmarkList.from_tasks(result.pose_landmarks, presence=False)
-      world = _types.LandmarkList.from_tasks(result.pose_world_landmarks, presence=False)
+    points, spatial = result.pose_landmarks, result.pose_world_landmarks
+    if self._hybrid:
+      if not extra.pose_landmarks:
+        return _Result(None, None, None, None, None, None)
+      points, spatial = extra.pose_landmarks[0], extra.pose_world_landmarks[0]
+    if points:
+      pose = _types.NormalizedLandmarkList.from_tasks(points, presence=False)
+      world = _types.LandmarkList.from_tasks(spatial, presence=False)
     face = face_from_tasks(result.face_landmarks, self._keep) if result.face_landmarks else None
-    mask = _base.mask_to_array(result.segmentation_mask) if self._seg else None
+    mask = None
+    if self._seg and pose is not None:
+      if extra is None:
+        mask = _base.mask_to_array(result.segmentation_mask)
+      elif extra.segmentation_masks:
+        mask = _base.mask_to_array(extra.segmentation_masks[0])
     return _Result(pose, world, hand(result.left_hand_landmarks),
                    hand(result.right_hand_landmarks), face, mask)

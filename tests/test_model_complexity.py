@@ -13,7 +13,7 @@ import mediapipe as mp
 import numpy as np
 import pytest
 
-from mp_solutions_compat import _bundles, _lite_metadata, _models
+from mp_solutions_compat import _base, _bundles, _lite_metadata, _models, config
 
 
 def _rgb(path):
@@ -236,6 +236,61 @@ def test_holistic_pose_model(data_dir, complexity, variant):
     h.reset()
     assert h._base_options is options
   assert h._base_options is None
+
+
+def _assert_same_result(actual, reference):
+  def values(points):
+    return [(p.x, p.y, p.z, p.visibility, p.presence) for p in points.landmark]
+
+  for key in reference._fields:
+    a, b = getattr(actual, key), getattr(reference, key)
+    if b is None:
+      assert a is None, key
+    elif key == "segmentation_mask":
+      np.testing.assert_allclose(a, b, atol=1e-5, rtol=0)
+    else:
+      np.testing.assert_allclose(values(a), values(b), atol=1e-5, rtol=0, err_msg=key)
+
+
+@pytest.mark.parametrize("level", [0, 1])
+def test_hybrid_matches_fresh_graph(data_dir, monkeypatch, level):
+  opts = dict(static_image_mode=True, model_complexity=level, enable_segmentation=True,
+              refine_face_landmarks=True)
+  images = [_rgb(data_dir / name) for name in ("portrait.jpg", "pose.jpg")]
+  monkeypatch.setattr(config, "holistic_hybrid", False)
+  with mp.solutions.holistic.Holistic(**opts) as fresh:
+    refs = [fresh.process(image) for image in images]
+  monkeypatch.setattr(config, "holistic_hybrid", True)
+  with mp.solutions.holistic.Holistic(**opts) as hybrid:
+    task = hybrid._task
+    for i in (0, 1, 0):
+      _assert_same_result(hybrid.process(images[i]), refs[i])
+      assert hybrid._task is task
+    hybrid.reset()
+    _assert_same_result(hybrid.process(images[1]), refs[1])
+  assert hybrid._worker is None and hybrid._pose_task is None
+
+
+@pytest.mark.parametrize("static", [True, False])
+def test_missing_holistic_mask_uses_pose(data_dir, monkeypatch, static):
+  original = _base.supported_options
+
+  def without_mask(cls, **options):
+    options.pop("output_pose_segmentation_masks", None)
+    options.pop("output_segmentation_mask", None)
+    return original(cls, **options)
+
+  monkeypatch.setattr(config, "holistic_hybrid", False)
+  monkeypatch.setattr(_base, "supported_options", without_mask)
+  rgb = _rgb(data_dir / "pose.jpg")
+  with mp.solutions.holistic.Holistic(static_image_mode=static, enable_segmentation=True) as h:
+    assert h._pose_task is not None
+    for image in (rgb, rgb, rgb[::2, ::2]):
+      mask = h.process(image).segmentation_mask
+      assert mask.shape == image.shape[:2] and mask.dtype == np.float32
+      assert np.isfinite(mask).all() and mask.max() > 0.5
+    h.reset()
+    assert h.process(np.zeros_like(rgb)).segmentation_mask is None
 
 
 def test_static_holistic_does_not_track_between_images(data_dir):

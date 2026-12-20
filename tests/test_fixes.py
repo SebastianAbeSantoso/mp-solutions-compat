@@ -392,11 +392,12 @@ def test_concurrent_finder_removal(monkeypatch):
   assert finder not in path
 
 
-def test_holistic_rejects_missing_mask_option(monkeypatch):
+def test_holistic_rejects_missing_mask_support_in_both_tasks(monkeypatch):
   import mediapipe as mp
   fields = {"base_options": None, "running_mode": None}
   options = types.SimpleNamespace(__dataclass_fields__=fields)
   monkeypatch.setattr(mp.tasks.vision, "HolisticLandmarkerOptions", options)
+  monkeypatch.setattr(mp.tasks.vision, "PoseLandmarkerOptions", options)
   monkeypatch.setattr(_base, "base_options", lambda name: None)
   with pytest.raises(RuntimeError, match="segmentation masks"):
     mp.solutions.holistic.Holistic(model_complexity=0, enable_segmentation=True)

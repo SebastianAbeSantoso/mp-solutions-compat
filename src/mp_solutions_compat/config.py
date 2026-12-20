@@ -19,6 +19,10 @@ drawing_fixes (default False)
   image. True draws points, lines, and boxes that are partly outside the image,
   clipped at its edges. Environment: MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1.
 
+holistic_hybrid (default False)
+  Run Pose and Holistic in parallel for static Lite and Full images.
+  Environment: MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1.
+
 scale_float_images (default False)
   The old API refused float images with a TypeError. This package accepts float
   images holding 0 to 255 values. An image of floats from 0 to 1 would come out
@@ -40,5 +44,6 @@ def env_flag(name, default=False):
 
 legacy_handedness = (
     os.environ.get("MP_SOLUTIONS_COMPAT_HANDEDNESS", "legacy").strip().lower() != "tasks")
+holistic_hybrid = env_flag("MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID")
 drawing_fixes = env_flag("MP_SOLUTIONS_COMPAT_DRAWING_FIXES")
 scale_float_images = env_flag("MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES")

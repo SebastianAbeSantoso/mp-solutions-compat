@@ -82,6 +82,21 @@ def _build_holistic(holistic_path, pose_path):
                    for name in holistic.namelist())
 
 
+def holistic_pose_options(pose_model=None):
+  """Reuse the detector and landmark network selected for Holistic."""
+  names = ["holistic_landmarker.task"]
+  if pose_model is not None:
+    names.append(pose_model)
+  return _shared_options(_build_pose, *names)
+
+
+def _build_pose(holistic_path, pose_path=None):
+  detector = "pose_detector.tflite"
+  landmarks = "pose_landmarks_detector.tflite"
+  with zipfile.ZipFile(holistic_path) as holistic, zipfile.ZipFile(pose_path or holistic_path) as pose:
+    return _bundle([(detector, holistic.open(detector)), (landmarks, pose.open(landmarks))])
+
+
 def _build_hand_lite(palm_path, hand_path):
   """Package the legacy Lite palm and hand models for HandLandmarker."""
   from mp_solutions_compat._lite_metadata import with_normalization

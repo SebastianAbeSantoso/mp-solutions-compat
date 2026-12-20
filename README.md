@@ -90,12 +90,17 @@ Holistic keeps its own pose detector, face model, and hand models at every
 level. Only the pose landmark model changes. Set `model_complexity=0` to
 keep the pose model used by Holistic in 0.1.x.
 
-Use `static_image_mode=True` for independent photos. Holistic rebuilds the
-graph between photos to clear tracking state, even with segmentation off.
-This can dominate batch processing time. In a Windows CPU test with MediaPipe
-1.5.0, Holistic Full averaged 320 ms per photo in static mode and 45 ms per
-frame in video mode over five calls after warm-up. Timings vary by system.
-Use video mode for consecutive frames where tracking is appropriate.
+Use `static_image_mode=True` for independent photos. By default, Holistic
+rebuilds its graph between photos to clear tracking state. For batches of
+photos, set `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1` to run Pose and Holistic
+in parallel. This experimental mode uses Pose for body landmarks and masks
+and Holistic for hands and faces. It uses more memory and may change hand
+detections. Heavy and video mode retain the standard processing path.
+
+If MediaPipe lacks a Holistic mask option, `enable_segmentation=True` uses
+a separate Pose task with the same detector and landmark models. No extra
+model download is required. In video mode, Pose tracks independently, so
+masks can differ from native Holistic masks, especially during movement.
 
 ## Flags
 
@@ -108,11 +113,12 @@ legacy behavior.
 | `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks` | Use Tasks handedness labels instead of the mirrored selfie convention. |
 | `MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1` | Clip partially visible drawing elements at image boundaries. |
 | `MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1` | Scale float images in the range 0–1 to 0–255 before inference. |
+| `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1` | Enable parallel processing for static Holistic Lite and Full. |
 | `MP_SOLUTIONS_COMPAT_MODELS` | Set the directory for downloaded or preloaded models. |
 | `MP_SOLUTIONS_COMPAT_OFFLINE=1` | Load models from disk only. |
 | `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1` | Accept files whose SHA-256 differs from the expected value. Use only with independently verified models. |
 
-The three behavior settings can also be configured in Python before
+The behavior settings can also be configured in Python before
 creating a solution. The example below shows their defaults.
 
 ```python
@@ -121,6 +127,7 @@ from mp_solutions_compat import config
 config.legacy_handedness = True
 config.drawing_fixes = False
 config.scale_float_images = False
+config.holistic_hybrid = False
 ```
 
 ## Offline use

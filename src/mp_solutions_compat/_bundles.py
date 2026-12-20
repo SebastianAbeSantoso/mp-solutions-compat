@@ -10,7 +10,7 @@ import threading
 import weakref
 import zipfile
 
-from mp_solutions_compat._models import model_path
+from mp_solutions_compat._models import file_fingerprint, model_path
 
 _live_options = weakref.WeakValueDictionary()
 _lock = threading.Lock()
@@ -19,14 +19,20 @@ _lock = threading.Lock()
 def _shared_options(build, *names):
   """Share the model buffer only while at least one solution uses it."""
   import mediapipe as mp
-  paths = [Path(model_path(name)).resolve() for name in names]
-  key = build, tuple((path, path.stat().st_mtime_ns) for path in paths)
+  entries = [file_fingerprint(Path(model_path(name))) for name in names]
+  paths = [path for path, _ in entries]
+  key = build, tuple(entries)
   with _lock:
     options = _live_options.get(key)
     if options is None:
       options = mp.tasks.BaseOptions(model_asset_buffer=build(*paths))
       _live_options[key] = options
     return options
+
+
+def model_buffer_options(model_name):
+  """Share a single model file's bytes while at least one solution uses it."""
+  return _shared_options(Path.read_bytes, model_name)
 
 
 def hand_lite_options():

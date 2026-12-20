@@ -9,7 +9,7 @@ metadata_schema.fbs (ModelMetadata). The original tensor data stays intact.
 import struct
 
 import flatbuffers
-from flatbuffers.number_types import SOffsetTFlags, Uint32Flags, VOffsetTFlags
+from flatbuffers.number_types import Uint32Flags
 from flatbuffers.table import Table
 
 
@@ -70,33 +70,91 @@ def _image_metadata(num_outputs):
   return builder.Output()
 
 
-def _targets(root, slot):
-  """Read the absolute positions of the tables in a vector of offsets."""
-  field = root.Offset(_field(slot))
+def _check_span(size, offset, length, label):
+  if offset < 0 or length < 0 or offset + length > size:
+    raise ValueError(f"Malformed TFLite model: {label} is out of bounds.")
+
+
+def _read_uoffset(model, pos, label):
+  size = len(model)
+  _check_span(size, pos, 4, label)
+  rel = struct.unpack_from("<I", model, pos)[0]
+  target = pos + rel
+  _check_span(size, target, 4, label)
+  return target
+
+
+def _read_table(model, pos, label):
+  size = len(model)
+  _check_span(size, pos, 4, label)
+  vtable = pos - struct.unpack_from("<i", model, pos)[0]
+  _check_span(size, vtable, 4, f"{label} vtable")
+  vtable_size, table_size = struct.unpack_from("<HH", model, vtable)
+  if vtable_size < 4 or vtable_size % 2 != 0:
+    raise ValueError(f"Malformed TFLite model: {label} vtable size is invalid.")
+  _check_span(size, vtable, vtable_size, f"{label} vtable")
+  if table_size < 4:
+    raise ValueError(f"Malformed TFLite model: {label} table size is invalid.")
+  _check_span(size, pos, table_size, label)
+  return Table(model, pos), table_size, (vtable_size - 4) // 2
+
+
+def _check_field(table, table_size, slot, width, label):
+  field = table.Offset(_field(slot))
+  if not field:
+    return 0
+  if field < 4 or field + width > table_size:
+    raise ValueError(f"Malformed TFLite model: {label} field is out of bounds.")
+  return field
+
+
+def _targets(model, root, root_size, slot, label):
+  """Read the validated positions of the tables in a vector of offsets."""
+  field = _check_field(root, root_size, slot, 4, label)
   if not field:
     return []
-  first = root.Vector(field)
-  return [root.Indirect(first + 4 * i) for i in range(root.VectorLen(field))]
+  vec_pos = _read_uoffset(model, root.Pos + field, label)
+  count = struct.unpack_from("<I", model, vec_pos)[0]
+  _check_span(len(model), vec_pos + 4, 4 * count, label)
+  return [_read_uoffset(model, vec_pos + 4 + 4 * i, f"{label} element")
+          for i in range(count)]
 
 
 def with_normalization(model, num_outputs):
   """Rebuild the TFLite root with one additional buffer and metadata entry."""
-  if model[4:8] != b"TFL3":
+  if isinstance(model, memoryview):
+    model = model.tobytes()
+  if not isinstance(model, (bytes, bytearray)) or len(model) < 8 or model[4:8] != b"TFL3":
     raise ValueError("Expected a TFLite model.")
-  root = Table(model, struct.unpack_from("<I", model)[0])
-  vtable = root.Pos - root.Get(SOffsetTFlags, root.Pos)
-  fields = (root.Get(VOffsetTFlags, vtable) - 4) // 2
-  # Unknown fields could be scalars or offsets. Guessing can corrupt the graph.
-  if fields > _SIGNATURE_DEFS + 1:
-    raise ValueError("Unsupported TFLite Model fields after signature_defs.")
+  try:
+    root_pos = struct.unpack_from("<I", model, 0)[0]
+    root, root_size, fields = _read_table(model, root_pos, "root")
+    # Unknown fields could be scalars or offsets. Guessing can corrupt the graph.
+    if fields > _SIGNATURE_DEFS + 1:
+      raise ValueError("Unsupported TFLite Model fields after signature_defs.")
+    _check_field(root, root_size, _VERSION, 4, "version")
 
-  buffers = _targets(root, _BUFFERS)
-  metadata = _targets(root, _METADATA)
-  for position in metadata:
-    entry = Table(model, position)
-    name = entry.Offset(_field(0))
-    if name and entry.String(position + name) == b"TFLITE_METADATA":
-      raise ValueError("The Lite model already contains preprocessing metadata.")
+    buffers = _targets(model, root, root_size, _BUFFERS, "buffers")
+    metadata = _targets(model, root, root_size, _METADATA, "metadata")
+    for position in metadata:
+      entry, entry_size, _ = _read_table(model, position, "metadata entry")
+      name = _check_field(entry, entry_size, 0, 4, "metadata name")
+      if name:
+        str_pos = _read_uoffset(model, position + name, "metadata name")
+        str_len = struct.unpack_from("<I", model, str_pos)[0]
+        _check_span(len(model), str_pos + 4, str_len, "metadata name")
+        if bytes(model[str_pos + 4 : str_pos + 4 + str_len]) == b"TFLITE_METADATA":
+          raise ValueError("The Lite model already contains preprocessing metadata.")
+
+    preserved = {}
+    for slot in range(1, fields):
+      if slot in (_BUFFERS, _METADATA):
+        continue
+      field = _check_field(root, root_size, slot, 4, f"root slot {slot}")
+      if field:
+        preserved[slot] = _read_uoffset(model, root.Pos + field, f"root slot {slot}")
+  except (struct.error, IndexError) as exc:
+    raise ValueError(f"Malformed TFLite model: {exc}") from exc
 
   builder = flatbuffers.Builder(len(model) + 4096)
   # The builder grows backwards. Pad after the model so its first byte is
@@ -123,11 +181,9 @@ def with_normalization(model, num_outputs):
   version = root.GetSlot(_field(_VERSION), 0, Uint32Flags)
   builder.PrependUint32Slot(_VERSION, version, 0)
   for slot in range(1, fields):
-    field = root.Offset(_field(slot))
     if slot in replacements:
       builder.PrependUOffsetTRelativeSlot(slot, replacements[slot], 0)
-    elif field:
-      offset = start - root.Indirect(root.Pos + field)
-      builder.PrependUOffsetTRelativeSlot(slot, offset, 0)
+    elif slot in preserved:
+      builder.PrependUOffsetTRelativeSlot(slot, start - preserved[slot], 0)
   builder.Finish(builder.EndObject(), b"TFL3")
   return bytes(builder.Output())

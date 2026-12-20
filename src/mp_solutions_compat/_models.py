@@ -61,7 +61,14 @@ def _sha256(path: pathlib.Path) -> str:
   return h.hexdigest()
 
 
-_verified = set()
+def file_fingerprint(path: pathlib.Path):
+  """Return a resolved path and (mtime_ns, size) fingerprint for cache keys."""
+  resolved = path.resolve()
+  stat = resolved.stat()
+  return resolved, (stat.st_mtime_ns, stat.st_size)
+
+
+_verified = {}
 _verified_lock = threading.Lock()
 
 
@@ -69,19 +76,36 @@ def _allow_new_models():
   return env_flag("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS")
 
 
-def _check(path, name, digest):
-  """Check a model file's SHA-256 once per process."""
-  with _verified_lock:
-    if path in _verified:
-      return
+def _verify_digest(path: pathlib.Path, name: str, digest: str) -> bool:
   got = _sha256(path)
-  if got != digest and not _allow_new_models():
-    raise RuntimeError(
-        f"{path} has SHA-256 {got}, expected {digest} for {name}. The file may be damaged, "
-        "or Google may have published a new version. Delete it to download again, or set "
-        "MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1 to accept it.")
+  if got == digest:
+    return True
+  if _allow_new_models():
+    return False
+  raise RuntimeError(
+      f"{path} has SHA-256 {got}, expected {digest} for {name}. The file may be damaged, "
+      "or Google may have published a new version. Delete it to download again, or set "
+      "MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1 to accept it.")
+
+
+def _check(path: pathlib.Path, name: str, digest: str) -> None:
+  """Check a model file's SHA-256 once per file version per process."""
+  resolved, fingerprint = file_fingerprint(path)
+  expected = (digest, fingerprint)
   with _verified_lock:
-    _verified.add(path)
+    if _verified.get(resolved) == expected:
+      return
+  try:
+    matched = _verify_digest(resolved, name, digest)
+  except RuntimeError:
+    with _verified_lock:
+      _verified.pop(resolved, None)
+    raise
+  with _verified_lock:
+    if matched:
+      _verified[resolved] = expected
+    else:
+      _verified.pop(resolved, None)
 
 
 def model_path(name: str) -> str:
@@ -104,10 +128,14 @@ def model_path(name: str) -> str:
   try:
     with urllib.request.urlopen(url, timeout=60) as response, open(tmp, "wb") as f:
       shutil.copyfileobj(response, f)
-    _check(pathlib.Path(tmp), name, digest)
+    matched = _verify_digest(pathlib.Path(tmp), name, digest)
     os.replace(tmp, target)
+    resolved, fingerprint = file_fingerprint(target)
     with _verified_lock:
-      _verified.add(target)
+      if matched:
+        _verified[resolved] = (digest, fingerprint)
+      else:
+        _verified.pop(resolved, None)
   finally:
     if os.path.exists(tmp):
       os.remove(tmp)

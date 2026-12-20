@@ -59,7 +59,7 @@ class Pose(_base.SolutionBase):
                enable_segmentation=False, smooth_segmentation=True,
                min_detection_confidence=0.5, min_tracking_confidence=0.5):
     super().__init__(static_image_mode)
-    _base.validate_complexity(model_complexity, _MODELS)
+    _base.validate_choice("model_complexity", model_complexity, _MODELS)
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("pose_smooth", "smooth_landmarks=False is not available in the Tasks API; "
                       "video results are smoothed.")
@@ -75,8 +75,10 @@ class Pose(_base.SolutionBase):
   def _create(self):
     import mediapipe as mp
     vision = mp.tasks.vision
+    if self._base_options is None:
+      self._base_options = _base.base_options(self._model)
     return vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
-        base_options=_base.base_options(self._model),
+        base_options=self._base_options,
         running_mode=self._running_mode,
         num_poses=1,
         min_pose_detection_confidence=self._det,

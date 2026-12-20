@@ -41,6 +41,20 @@ def test_complexity_requires_integers(solution):
     solution(model_complexity=3)
 
 
+@pytest.mark.parametrize("solution", [
+    mp.solutions.face_detection.FaceDetection,
+    mp.solutions.selfie_segmentation.SelfieSegmentation,
+])
+def test_model_selection_requires_integers(solution):
+  for value in (True, False, 1.0, np.bool_(True)):
+    with pytest.raises(TypeError, match="model_selection"):
+      solution(model_selection=value)
+  with pytest.raises(ValueError, match="model_selection"):
+    solution(model_selection=2)
+  with solution(model_selection=np.int64(0)):
+    pass
+
+
 def test_lite_metadata_preserves_signatures_and_alignment():
   builder = flatbuffers.Builder(128)
   description = builder.CreateString("TFLITE_METADATA in a description")
@@ -54,6 +68,7 @@ def test_lite_metadata_preserves_signatures_and_alignment():
   for length in range(16):
     model = bytes(builder.Output()) + bytes(length)
     patched = _lite_metadata.with_normalization(model, 2)
+    assert _lite_metadata.with_normalization(memoryview(model), 2) == patched
     assert patched.index(model) % 16 == 0
     root = Table(patched, struct.unpack_from("<I", patched)[0])
     assert root.Offset(18) and root.VectorLen(root.Offset(18)) == 0
@@ -69,6 +84,82 @@ def test_lite_metadata_rejects_unknown_model_fields():
   builder.Finish(builder.EndObject(), b"TFL3")
   with pytest.raises(ValueError, match="Unsupported TFLite"):
     _lite_metadata.with_normalization(bytes(builder.Output()), 2)
+
+
+def _malformed_tfl3_models():
+  # Out-of-bounds root offset.
+  bad_root = struct.pack("<I", 64) + b"TFL3" + bytes(8)
+  # Invalid vtable size (odd) and too-small vtable size (< 4).
+  odd_vtable = struct.pack("<I", 12) + b"TFL3" + struct.pack("<HH", 5, 4) + struct.pack("<i", 4)
+  small_vtable = struct.pack("<I", 12) + b"TFL3" + struct.pack("<HH", 2, 4) + struct.pack("<i", 4)
+  # Valid vtable pointing outside the buffer.
+  oob_vtable = struct.pack("<I", 8) + b"TFL3" + struct.pack("<i", 100)
+  # Valid root with buffers vector claiming 999 elements beyond EOF.
+  buf_builder = flatbuffers.Builder(64)
+  item = buf_builder.CreateString("x")
+  buf_builder.StartVector(4, 1, 4)
+  buf_builder.PrependUOffsetTRelative(item)
+  bad_vec = buf_builder.EndVector()
+  buf_builder.StartObject(5)
+  buf_builder.PrependUOffsetTRelativeSlot(4, bad_vec, 0)
+  buf_builder.Finish(buf_builder.EndObject(), b"TFL3")
+  oob_vec_model = bytearray(buf_builder.Output())
+  r = Table(oob_vec_model, struct.unpack_from("<I", oob_vec_model)[0])
+  vec_pos = r.Indirect(r.Pos + r.Offset(12))
+  struct.pack_into("<I", oob_vec_model, vec_pos, 999)
+
+  # Valid root with a metadata entry whose name string length exceeds the buffer.
+  meta_builder = flatbuffers.Builder(128)
+  name = meta_builder.CreateString("abc")
+  meta_builder.StartObject(1)
+  meta_builder.PrependUOffsetTRelativeSlot(0, name, 0)
+  entry = meta_builder.EndObject()
+  meta_builder.StartVector(4, 1, 4)
+  meta_builder.PrependUOffsetTRelative(entry)
+  meta_vec = meta_builder.EndVector()
+  meta_builder.StartObject(7)
+  meta_builder.PrependUOffsetTRelativeSlot(6, meta_vec, 0)
+  meta_builder.Finish(meta_builder.EndObject(), b"TFL3")
+  oob_str_model = bytearray(meta_builder.Output())
+  mr = Table(oob_str_model, struct.unpack_from("<I", oob_str_model)[0])
+  mvec = mr.Indirect(mr.Pos + mr.Offset(16))
+  mentry_pos = mr.Indirect(mvec + 4)
+  mentry = Table(oob_str_model, mentry_pos)
+  str_pos = mentry.Indirect(mentry_pos + mentry.Offset(4))
+  struct.pack_into("<I", oob_str_model, str_pos, 999)
+
+  # Valid root whose buffers element offset points past EOF.
+  elem_builder = flatbuffers.Builder(64)
+  elem_item = elem_builder.CreateString("x")
+  elem_builder.StartVector(4, 1, 4)
+  elem_builder.PrependUOffsetTRelative(elem_item)
+  elem_vec = elem_builder.EndVector()
+  elem_builder.StartObject(5)
+  elem_builder.PrependUOffsetTRelativeSlot(4, elem_vec, 0)
+  elem_builder.Finish(elem_builder.EndObject(), b"TFL3")
+  oob_elem_model = bytearray(elem_builder.Output())
+  er = Table(oob_elem_model, struct.unpack_from("<I", oob_elem_model)[0])
+  evec = er.Indirect(er.Pos + er.Offset(12))
+  struct.pack_into("<I", oob_elem_model, evec + 4, 9999)
+
+  return [
+      b"",
+      b"1234",
+      b"0123TFL3",
+      bad_root,
+      odd_vtable,
+      small_vtable,
+      oob_vtable,
+      bytes(oob_vec_model),
+      bytes(oob_str_model),
+      bytes(oob_elem_model),
+  ]
+
+
+@pytest.mark.parametrize("payload", _malformed_tfl3_models())
+def test_lite_metadata_rejects_malformed_models(payload):
+  with pytest.raises(ValueError):
+    _lite_metadata.with_normalization(payload, 2)
 
 
 def _assert_aligned(bundle):

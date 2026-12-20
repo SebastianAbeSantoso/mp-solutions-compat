@@ -42,7 +42,7 @@ def to_mp_image(image):
     low, high = image.min(), image.max()
     if not (0 <= low and high <= 255):
       raise ValueError("RGB values must be finite and in the range 0 to 255.")
-    if floating and high <= 1:
+    if floating and 0 < high <= 1:
       if config.scale_float_images:
         image = image * 255.0
       else:
@@ -52,12 +52,12 @@ def to_mp_image(image):
   return mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image))
 
 
-def validate_complexity(value, levels):
-  """Accept integer model indices, including NumPy integers."""
-  if isinstance(value, bool) or not isinstance(value, numbers.Integral):
-    raise TypeError("model_complexity must be an integer.")
-  if value not in levels:
-    raise ValueError(f"model_complexity must be one of {tuple(levels)}.")
+def validate_choice(name, value, allowed):
+  """Accept integer option indices, including NumPy integers."""
+  if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Integral):
+    raise TypeError(f"{name} must be an integer.")
+  if value not in allowed:
+    raise ValueError(f"{name} must be one of {tuple(allowed)}.")
 
 
 def supported_options(options_cls, **kwargs):
@@ -138,8 +138,8 @@ def base_options(model_name):
   from mp_solutions_compat._models import model_path
   path = model_path(model_name)
   if not path.isascii():
-    with open(path, "rb") as f:
-      return mp.tasks.BaseOptions(model_asset_buffer=f.read())
+    from mp_solutions_compat._bundles import model_buffer_options
+    return model_buffer_options(model_name)
   return mp.tasks.BaseOptions(model_asset_path=path)
 
 

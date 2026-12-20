@@ -19,6 +19,16 @@ _Result = collections.namedtuple("SolutionOutputs", [
     "pose_landmarks", "pose_world_landmarks", "left_hand_landmarks",
     "right_hand_landmarks", "face_landmarks", "segmentation_mask"])
 
+_CONFIDENCE_GROUPS = (
+    ("face detection confidence", ("min_face_detection_confidence",)),
+    ("pose detection confidence", ("min_pose_detection_confidence",)),
+    ("face presence/landmarks confidence",
+     ("min_face_presence_confidence", "min_face_landmarks_confidence")),
+    ("pose presence/landmarks confidence",
+     ("min_pose_presence_confidence", "min_pose_landmarks_confidence")),
+    ("hand landmarks confidence", ("min_hand_landmarks_confidence",)),
+)
+
 
 class Holistic(_base.SolutionBase):
   """MediaPipe Holistic with the same arguments and results as mediapipe 0.10.21."""
@@ -28,7 +38,7 @@ class Holistic(_base.SolutionBase):
                refine_face_landmarks=False, min_detection_confidence=0.5,
                min_tracking_confidence=0.5):
     super().__init__(static_image_mode)
-    _base.validate_complexity(model_complexity, _POSE_MODELS)
+    _base.validate_choice("model_complexity", model_complexity, _POSE_MODELS)
     self._complexity = model_complexity
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("holistic_smooth", "smooth_landmarks=False is not available in the "
@@ -72,6 +82,12 @@ class Holistic(_base.SolutionBase):
     mask_options = {"output_pose_segmentation_masks", "output_segmentation_mask"}
     if self._seg and mask_options.isdisjoint(options):
       raise RuntimeError("This MediaPipe version does not expose Holistic segmentation masks.")
+    for label, names in _CONFIDENCE_GROUPS:
+      if not any(name in options for name in names):
+        _base.warn_once(
+            f"holistic_opt_{names[0]}",
+            f"This MediaPipe version does not expose Holistic {label}; "
+            "the configured confidence threshold is ignored.")
     return vision.HolisticLandmarker.create_from_options(
         vision.HolisticLandmarkerOptions(**options))
 

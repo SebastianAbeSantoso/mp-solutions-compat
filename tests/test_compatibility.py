@@ -49,6 +49,49 @@ class DrawingTests(unittest.TestCase):
       self.assertTrue(canvas[20, 10].any())
       self.assertTrue(canvas[40, 40].any())
 
+  def test_extreme_finite_coordinates_are_clamped_before_scaling(self):
+    with patch.object(config, "drawing_fixes", True):
+      point = drawing._normalized_to_pixel_coordinates(1e308, -1e308, 100, 80)
+      self.assertEqual(point, (400, -320))
+
+  def test_non_finite_coordinates_leave_canvas_unchanged(self):
+    nan, inf = float("nan"), float("inf")
+    detections = []
+    for x, y in ((nan, 0.5), (0.5, inf), (-inf, 0.5)):
+      location = _types.LocationData(relative_keypoints=[_types.RelativeKeypoint(x, y)])
+      location.relative_bounding_box = None
+      detections.append(_types.Detection(0.9, location))
+    detections += [
+        _types.Detection(0.9, _types.LocationData(
+            _types.RelativeBoundingBox(xmin, ymin, width, height)))
+        for xmin, ymin, width, height in (
+            (nan, 0.2, 0.3, 0.3),
+            (0.2, 0.2, inf, 0.3),
+            (inf, 0.2, -inf, 0.3),
+            (-inf, 0.2, 0.3, 0.3),
+        )
+    ]
+    with patch.object(config, "drawing_fixes", True):
+      for detection in detections:
+        canvas = np.zeros((100, 100, 3), np.uint8)
+        drawing.draw_detection(canvas, detection)
+        self.assertFalse(canvas.any())
+      for x, y in ((nan, 0.5), (inf, 0.5), (-inf, 0.5)):
+        canvas = np.zeros((100, 100, 3), np.uint8)
+        drawing.draw_landmarks(canvas, [_types.NormalizedLandmark(x, y)])
+        self.assertFalse(canvas.any())
+        points = [_types.NormalizedLandmark(x, y), _types.NormalizedLandmark(0.5, 0.5)]
+        drawing.draw_landmarks(canvas, points, [(0, 1)], landmark_drawing_spec=None)
+        self.assertFalse(canvas.any())
+
+  def test_legacy_non_finite_skips_drawing_without_fixes(self):
+    with patch.object(config, "drawing_fixes", False):
+      canvas = np.zeros((100, 100, 3), np.uint8)
+      points = [_types.NormalizedLandmark(float("nan"), 0.5),
+                _types.NormalizedLandmark(float("inf"), 0.5)]
+      drawing.draw_landmarks(canvas, points, [(0, 1)])
+      self.assertFalse(canvas.any())
+
 
 class FrameworkTests(unittest.TestCase):
   def setUp(self):

@@ -1,12 +1,37 @@
 # Changelog
 
+## 0.2.2
+
+- With `drawing_fixes=True`, non-finite coordinates and missing endpoints in
+  `draw_detection` and `draw_landmarks` are skipped instead of crashing or
+  drawing at `(0, 0)`. Default legacy behavior is unchanged.
+- Model SHA-256 verification now tracks each resolved path with its
+  `(mtime_ns, size)` fingerprint, never caches `.part` files, and re-verifies
+  models accepted under `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1` once disabled.
+  Bundle caches use the same fingerprint helper.
+- FlatBuffers rewriting validates offsets, vtable bounds, and vector/string
+  lengths before reading and raises `ValueError` for malformed inputs.
+- Shared `validate_choice` helper validates `model_selection` in
+  `FaceDetection` and `SelfieSegmentation` as well as `model_complexity`,
+  accepting Python and NumPy integers and rejecting booleans and floats.
+- Models loaded from non-ASCII paths now share their `BaseOptions` buffer
+  across live instances and release it once all instances close.
+- All-zero blank float images no longer emit the `0..1` scaling warning.
+- Holistic warns once when an entire logical confidence option group is
+  unavailable in the installed MediaPipe version, without warning when another
+  alias in the group is supported.
+- Clarified `MP_SOLUTIONS_COMPAT_AUTO=0` import ordering for protobuf JSON
+  helpers and added an `np.clip` example for float interpolation overshoot.
+
 ## 0.2.1
 
 - Hands Lite and Holistic reuse prepared models across resets and share
   buffers between live instances using the same model files.
-- Images with non-finite values or values outside 0 to 255 now raise
-  `ValueError`. Model complexity accepts integer indices and rejects booleans
-  and floats.
+- **Breaking for out-of-range float arrays:** images with non-finite values
+  or values outside 0 to 255 now raise `ValueError`. If float pipelines have
+  interpolation overshoot (for example, `cv2.resize(..., interpolation=cv2.INTER_CUBIC)`),
+  clip before calling `.process()`: `rgb = np.clip(rgb, 0, 255).astype(np.uint8)`.
+  Model complexity accepts integer indices and rejects booleans and floats.
 - Fixed a race during startup hook removal. Empty `MP_SOLUTIONS_COMPAT_AUTO`
   disables the hook, and the handedness setting ignores surrounding whitespace.
 - Protobuf JSON helpers honor positional arguments for compatibility results.

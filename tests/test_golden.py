@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compares the shim with results saved from mediapipe 0.10.21 (tests/golden).
 
-Known differences between the old graphs and the Tasks models are listed in
-KNOWN and skipped. Everything else must match in detection counts and
-handedness labels, and landmarks must be within the tolerances in TOL.
+Known differences from the legacy default models are reported as expected
+failures. Other cases must match detection counts and handedness labels,
+and landmark distances must fall within the specified tolerances.
 """
 import json
 import math
@@ -18,10 +18,12 @@ import mediapipe as mp  # noqa: E402
 
 GOLDEN = json.loads((pathlib.Path(__file__).parent / "golden" / "old_static.json").read_text())
 
-# Pairs of (image, result) where the Tasks models disagree with the old graphs.
-KNOWN = {
-    ("portrait.jpg", "hands"),               # old found a hand in folded arms; Tasks finds none
-    ("pose.jpg", "holistic.face"),           # Tasks holistic misses the small face in a full-body shot
+# Results that can differ from the legacy Full reference, by pose model.
+HOLISTIC_DIFFERENCES = {
+    ("pose.jpg", "face"): {0, 1, 2},
+    ("cat.jpg", "pose"): {0, 2},
+    ("cat.jpg", "left_hand"): {0},
+    ("portrait.jpg", "right_hand"): {0, 2},
 }
 TOL = {"hands": 0.03, "pose": 0.02, "face_mesh": 0.02}
 
@@ -39,6 +41,7 @@ def solutions():
   s = mp.solutions
   objs = dict(
       hands=s.hands.Hands(static_image_mode=True, max_num_hands=2),
+      hands_lite=s.hands.Hands(static_image_mode=True, model_complexity=0),
       pose=s.pose.Pose(static_image_mode=True, enable_segmentation=True),
       face_mesh=s.face_mesh.FaceMesh(static_image_mode=True, refine_landmarks=True),
       face_det=s.face_detection.FaceDetection(model_selection=1),
@@ -50,19 +53,24 @@ def solutions():
 
 
 @pytest.mark.parametrize("image", sorted(GOLDEN))
-def test_hands(solutions, data_dir, image):
-  if (image, "hands") in KNOWN:
-    pytest.skip("known difference")
+@pytest.mark.parametrize("variant", ["hands", "hands_lite"])
+def test_hands(solutions, data_dir, image, variant):
   old = GOLDEN[image]["hands"]
-  r = solutions["hands"].process(_rgb(data_dir / image))
+  r = solutions[variant].process(_rgb(data_dir / image))
+  if image == "portrait.jpg" and variant == "hands" and not r.multi_hand_landmarks:
+    pytest.xfail("Hands Full misses the hand in folded arms")
   assert len(r.multi_hand_landmarks or []) == len(old["lm"] or [])
   used = set()
   for i, hand in enumerate(old["lm"] or []):
     d, j = min((_mean_dist(h, hand), j) for j, h in enumerate(r.multi_hand_landmarks) if j not in used)
     used.add(j)
+    label = r.multi_handedness[j].classification[0].label
+    expected = old["handed"][i]["classification"][0]["label"]
+    if variant == "hands_lite" and image == "portrait.jpg" and label != expected:
+      assert d < 0.05
+      pytest.xfail("Hands Lite reverses the label on the folded-arm portrait")
     assert d < TOL["hands"]
-    assert (r.multi_handedness[j].classification[0].label
-            == old["handed"][i]["classification"][0]["label"])
+    assert label == expected
 
 
 @pytest.mark.parametrize("image", sorted(GOLDEN))
@@ -109,17 +117,34 @@ def test_selfie(solutions, data_dir, image):
 
 
 @pytest.mark.parametrize("image", sorted(GOLDEN))
-def test_holistic(data_dir, image):
+@pytest.mark.parametrize("complexity", [0, 1, 2])
+def test_holistic(data_dir, image, complexity):
   old = GOLDEN[image]["holistic"]
-  with mp.solutions.holistic.Holistic(static_image_mode=True, refine_face_landmarks=True) as h:
+  with mp.solutions.holistic.Holistic(static_image_mode=True, refine_face_landmarks=True,
+                                      model_complexity=complexity) as h:
     r = h.process(_rgb(data_dir / image))
+  differences = []
   for key in ["pose", "left_hand", "right_hand", "face"]:
-    if (image, "holistic." + key) in KNOWN:
-      continue
     got, want = getattr(r, key + "_landmarks"), old[key + "_landmarks"]
-    assert (got is None) == (not want), key
+    if (got is None) != (not want):
+      assert complexity in HOLISTIC_DIFFERENCES.get((image, key), ()), key
+      differences.append(key)
+      continue
     if want:
       assert _mean_dist(got, want[0]) < 0.06, key
+  if differences:
+    pytest.xfail(f"Holistic {complexity} differs on {image} for {', '.join(differences)}")
+
+
+def test_static_holistic_models_produce_distinct_poses(data_dir):
+  rgb = _rgb(data_dir / "pose.jpg")
+  poses = []
+  for complexity in range(3):
+    with mp.solutions.holistic.Holistic(static_image_mode=True, model_complexity=complexity) as h:
+      landmarks = h.process(rgb).pose_landmarks.landmark
+      points = np.array([(p.x, p.y) for p in landmarks])
+      assert all(not np.allclose(points, prior, atol=1e-4) for prior in poses)
+      poses.append(points)
 
 
 def test_refine_false_gives_468(data_dir):

@@ -71,6 +71,8 @@ def test_repr_escapes_quotes_and_backslashes():
 
 def test_ignored_arguments_warn_once():
   from mp_solutions_compat import _base
-  _base._warned.clear()
-  with pytest.warns(UserWarning, match="smooth_segmentation"):
-    _base.warn_once("t", "smooth_segmentation=False is not available")
+  key = object()
+  with pytest.warns(UserWarning, match="smooth_segmentation") as captured:
+    for _ in range(2):
+      _base.warn_once(key, "smooth_segmentation=False is not available")
+  assert len(captured) == 1

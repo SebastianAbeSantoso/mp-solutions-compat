@@ -28,8 +28,7 @@ class Holistic(_base.SolutionBase):
                refine_face_landmarks=False, min_detection_confidence=0.5,
                min_tracking_confidence=0.5):
     super().__init__(static_image_mode)
-    if model_complexity not in _POSE_MODELS:
-      raise ValueError("model_complexity must be 0, 1 or 2.")
+    _base.validate_complexity(model_complexity, _POSE_MODELS)
     self._complexity = model_complexity
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("holistic_smooth", "smooth_landmarks=False is not available in the "
@@ -41,13 +40,7 @@ class Holistic(_base.SolutionBase):
     self._keep = None if refine_face_landmarks else FACEMESH_NUM_LANDMARKS
     self._det = float(min_detection_confidence)
     self._trk = float(min_tracking_confidence)
-    self._base_options = None
     self._task = self._create()
-
-  def close(self):
-    """Release the graph and the model buffer retained across resets."""
-    super().close()
-    self._base_options = None
 
   def _create(self):
     import mediapipe as mp
@@ -57,9 +50,8 @@ class Holistic(_base.SolutionBase):
       if self._complexity == 0:
         self._base_options = _base.base_options("holistic_landmarker.task")
       else:
-        from mp_solutions_compat._bundles import holistic_bundle
-        self._base_options = mp.tasks.BaseOptions(
-            model_asset_buffer=holistic_bundle(_POSE_MODELS[self._complexity]))
+        from mp_solutions_compat._bundles import holistic_options
+        self._base_options = holistic_options(_POSE_MODELS[self._complexity])
     self._used = False
     self._image_size = None
     # Option names changed between mediapipe 1.x releases, so pass both spellings
@@ -77,6 +69,9 @@ class Holistic(_base.SolutionBase):
         min_hand_landmarks_confidence=self._trk,
         output_pose_segmentation_masks=self._seg,
         output_segmentation_mask=self._seg)
+    mask_options = {"output_pose_segmentation_masks", "output_segmentation_mask"}
+    if self._seg and mask_options.isdisjoint(options):
+      raise RuntimeError("This MediaPipe version does not expose Holistic segmentation masks.")
     return vision.HolisticLandmarker.create_from_options(
         vision.HolisticLandmarkerOptions(**options))
 

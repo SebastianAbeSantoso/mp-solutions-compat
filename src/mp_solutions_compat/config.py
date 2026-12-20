@@ -38,6 +38,7 @@ def env_flag(name, default=False):
   return value.strip().lower() not in _FALSE
 
 
-legacy_handedness = os.environ.get("MP_SOLUTIONS_COMPAT_HANDEDNESS", "legacy").lower() != "tasks"
+legacy_handedness = (
+    os.environ.get("MP_SOLUTIONS_COMPAT_HANDEDNESS", "legacy").strip().lower() != "tasks")
 drawing_fixes = env_flag("MP_SOLUTIONS_COMPAT_DRAWING_FIXES")
 scale_float_images = env_flag("MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES")

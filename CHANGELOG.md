@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.1
+
+- Hands Lite and Holistic reuse prepared models across resets and share
+  buffers between live instances using the same model files.
+- Images with non-finite values or values outside 0 to 255 now raise
+  `ValueError`. Model complexity accepts integer indices and rejects booleans
+  and floats.
+- Fixed a race during startup hook removal. Empty `MP_SOLUTIONS_COMPAT_AUTO`
+  disables the hook, and the handedness setting ignores surrounding whitespace.
+- Protobuf JSON helpers honor positional arguments for compatibility results.
+- Improved Lite model alignment and metadata handling. Unsupported model
+  fields now raise an error before inference.
+- Holistic reports an error when the installed MediaPipe version cannot
+  provide requested segmentation masks.
+
 ## 0.2.0
 
 - `Hands(model_complexity=0)` now uses Lite models for both palm detection

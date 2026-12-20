@@ -9,8 +9,20 @@ metadata_schema.fbs (ModelMetadata). The original tensor data stays intact.
 import struct
 
 import flatbuffers
-from flatbuffers.number_types import Uint32Flags
+from flatbuffers.number_types import SOffsetTFlags, Uint32Flags, VOffsetTFlags
 from flatbuffers.table import Table
+
+
+# TFLite Model fields, numbered from zero as in schema.fbs.
+_VERSION = 0
+_BUFFERS = 4
+_METADATA = 6
+_SIGNATURE_DEFS = 7
+
+
+def _field(slot):
+  """Convert a field number to its byte offset in a FlatBuffers vtable."""
+  return 4 + 2 * slot
 
 
 def _vector(builder, offsets):
@@ -22,81 +34,100 @@ def _vector(builder, offsets):
 
 def _image_metadata(num_outputs):
   """Describe the legacy RGB input range [0, 1] and each output tensor."""
-  b = flatbuffers.Builder(512)
+  builder = flatbuffers.Builder(512)
 
   def table(fields):
-    b.StartObject(max(fields) + 1)
+    builder.StartObject(max(fields) + 1)
     for slot, offset in fields.items():
-      b.PrependUOffsetTRelativeSlot(slot, offset, 0)
-    return b.EndObject()
+      builder.PrependUOffsetTRelativeSlot(slot, offset, 0)
+    return builder.EndObject()
 
   def float_vector(value):
-    b.StartVector(4, 1, 4)
-    b.PrependFloat32(value)
-    return b.EndVector()
+    builder.StartVector(4, 1, 4)
+    builder.PrependFloat32(value)
+    return builder.EndVector()
 
   # ProcessUnitOptions.NormalizationOptions: (pixel - mean) / std.
   normalization = table({0: float_vector(0), 1: float_vector(255)})
-  b.StartObject(2)
-  b.PrependUint8Slot(0, 1, 0)
-  b.PrependUOffsetTRelativeSlot(1, normalization, 0)
-  unit = b.EndObject()
+  builder.StartObject(2)
+  builder.PrependUint8Slot(0, 1, 0)
+  builder.PrependUOffsetTRelativeSlot(1, normalization, 0)
+  unit = builder.EndObject()
 
-  b.StartObject(1)
-  b.PrependUint8Slot(0, 1, 0)  # ColorSpaceType.RGB
-  rgb = b.EndObject()
-  b.StartObject(2)
-  b.PrependUint8Slot(0, 2, 0)  # ContentProperties.ImageProperties
-  b.PrependUOffsetTRelativeSlot(1, rgb, 0)
-  content = b.EndObject()
+  builder.StartObject(1)
+  builder.PrependUint8Slot(0, 1, 0)  # ColorSpaceType.RGB
+  rgb = builder.EndObject()
+  builder.StartObject(2)
+  builder.PrependUint8Slot(0, 2, 0)  # ContentProperties.ImageProperties
+  builder.PrependUOffsetTRelativeSlot(1, rgb, 0)
+  content = builder.EndObject()
 
-  image = table({0: b.CreateString("image"), 3: content, 4: _vector(b, [unit])})
-  outputs = [table({0: b.CreateString(f"output_{i}")}) for i in range(num_outputs)]
-  graph = table({2: _vector(b, [image]), 3: _vector(b, outputs)})
-  root = table({3: _vector(b, [graph])})
-  b.Finish(root, b"M001")
-  return b.Output()
+  image = table({0: builder.CreateString("image"), 3: content, 4: _vector(builder, [unit])})
+  outputs = [table({0: builder.CreateString(f"output_{i}")}) for i in range(num_outputs)]
+  graph = table({2: _vector(builder, [image]), 3: _vector(builder, outputs)})
+  root = table({3: _vector(builder, [graph])})
+  builder.Finish(root, b"M001")
+  return builder.Output()
+
+
+def _targets(root, slot):
+  """Read the absolute positions of the tables in a vector of offsets."""
+  field = root.Offset(_field(slot))
+  if not field:
+    return []
+  first = root.Vector(field)
+  return [root.Indirect(first + 4 * i) for i in range(root.VectorLen(field))]
 
 
 def with_normalization(model, num_outputs):
   """Rebuild the TFLite root with one additional buffer and metadata entry."""
-  if model[4:8] != b"TFL3" or b"TFLITE_METADATA" in model:
-    raise ValueError("Expected a legacy Lite model without preprocessing metadata.")
+  if model[4:8] != b"TFL3":
+    raise ValueError("Expected a TFLite model.")
   root = Table(model, struct.unpack_from("<I", model)[0])
-  b = flatbuffers.Builder(len(model) + 4096)
-  b.Prep(16, 0)
-  # FlatBuffers builds backwards. Subtract the vector length prefix to get
-  # the end-relative offset of the original model's first byte.
-  start = b.CreateByteVector(model) - 4
+  vtable = root.Pos - root.Get(SOffsetTFlags, root.Pos)
+  fields = (root.Get(VOffsetTFlags, vtable) - 4) // 2
+  # Unknown fields could be scalars or offsets. Guessing can corrupt the graph.
+  if fields > _SIGNATURE_DEFS + 1:
+    raise ValueError("Unsupported TFLite Model fields after signature_defs.")
 
-  def references(slot):
-    field = root.Offset(4 + 2 * slot)
-    if not field:
-      return []
-    return [start - root.Indirect(root.Vector(field) + 4 * i)
-            for i in range(root.VectorLen(field))]
+  buffers = _targets(root, _BUFFERS)
+  metadata = _targets(root, _METADATA)
+  for position in metadata:
+    entry = Table(model, position)
+    name = entry.Offset(_field(0))
+    if name and entry.String(position + name) == b"TFLITE_METADATA":
+      raise ValueError("The Lite model already contains preprocessing metadata.")
 
-  buffers = references(4)
-  metadata = references(6)
-  name = b.CreateString("TFLITE_METADATA")
-  b.StartObject(2)
-  b.PrependUOffsetTRelativeSlot(0, name, 0)
-  b.PrependUint32Slot(1, len(buffers), 0)
-  metadata.append(b.EndObject())
+  builder = flatbuffers.Builder(len(model) + 4096)
+  # The builder grows backwards. Pad after the model so its first byte is
+  # aligned, then skip the four-byte length prefix of the byte vector.
+  builder.Prep(16, len(model))
+  start = builder.CreateByteVector(model) - 4
+  buffers = [start - position for position in buffers]
+  metadata = [start - position for position in metadata]
 
-  data = b.CreateByteVector(_image_metadata(num_outputs))
-  b.StartObject(1)
-  b.PrependUOffsetTRelativeSlot(0, data, 0)
-  buffers.append(b.EndObject())
+  name = builder.CreateString("TFLITE_METADATA")
+  builder.StartObject(2)
+  builder.PrependUOffsetTRelativeSlot(0, name, 0)
+  builder.PrependUint32Slot(1, len(buffers), 0)
+  metadata.append(builder.EndObject())
 
-  replacements = {4: _vector(b, buffers), 6: _vector(b, metadata)}
-  b.StartObject(8)
-  b.PrependUint32Slot(0, root.GetSlot(4, 0, Uint32Flags), 0)
-  for slot in range(1, 8):
-    field = root.Offset(4 + 2 * slot)
+  data = builder.CreateByteVector(_image_metadata(num_outputs))
+  builder.StartObject(1)
+  builder.PrependUOffsetTRelativeSlot(0, data, 0)
+  buffers.append(builder.EndObject())
+
+  replacements = {_BUFFERS: _vector(builder, buffers), _METADATA: _vector(builder, metadata)}
+  fields = max(fields, _METADATA + 1)
+  builder.StartObject(fields)
+  version = root.GetSlot(_field(_VERSION), 0, Uint32Flags)
+  builder.PrependUint32Slot(_VERSION, version, 0)
+  for slot in range(1, fields):
+    field = root.Offset(_field(slot))
     if slot in replacements:
-      b.PrependUOffsetTRelativeSlot(slot, replacements[slot], 0)
+      builder.PrependUOffsetTRelativeSlot(slot, replacements[slot], 0)
     elif field:
-      b.PrependUOffsetTRelativeSlot(slot, start - root.Indirect(root.Pos + field), 0)
-  b.Finish(b.EndObject(), b"TFL3")
-  return bytes(b.Output())
+      offset = start - root.Indirect(root.Pos + field)
+      builder.PrependUOffsetTRelativeSlot(slot, offset, 0)
+  builder.Finish(builder.EndObject(), b"TFL3")
+  return bytes(builder.Output())

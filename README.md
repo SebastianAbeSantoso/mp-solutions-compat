@@ -66,6 +66,10 @@ without network access, see [Offline use](#offline-use).
 The package also provides `drawing_utils` and `drawing_styles`, plus aliases for
 `mediapipe.python.solutions` and `mediapipe.framework.formats.landmark_pb2`.
 Use RGB images for inference and BGR images for the drawing helpers.
+For inference, pass an `H x W x 3` NumPy array, preferably `uint8`. Other
+integer and floating-point arrays must contain finite values from 0 to 255.
+Convert signed or high-bit-depth images to that range before calling
+`.process()`. For floats in [0, 1], see the [scaling flag](#flags).
 
 ## Model complexity
 
@@ -79,12 +83,16 @@ Pass `model_complexity` when creating a solution, for example
 | Holistic | Lite | Full | Heavy |
 
 Hands Lite uses both the Lite palm detector and the Lite hand landmark model.
-In Holistic, only the pose landmark model changes. To keep the pose model
-used by Holistic in 0.1.x, set `model_complexity=0`.
+Holistic keeps its own pose detector, face model, and hand models at every
+level. Only the pose landmark model changes. Set `model_complexity=0` to
+keep the pose model used by Holistic in 0.1.x.
 
-For independent photos, set `static_image_mode=True`. Holistic rebuilds its
-tracking graph between photos to prevent earlier detections from affecting
-later results. For consecutive video frames, keep the default video mode.
+Use `static_image_mode=True` for independent photos. Holistic rebuilds the
+graph between photos to clear tracking state, even with segmentation off.
+This can dominate batch processing time. In a Windows CPU test with MediaPipe
+1.5.0, Holistic Full averaged 320 ms per photo in static mode and 45 ms per
+frame in video mode over five calls after warm-up. Timings vary by system.
+Use video mode for consecutive frames where tracking is appropriate.
 
 ## Flags
 
@@ -135,6 +143,10 @@ requires `holistic_landmarker.task` and, for Full or Heavy, the corresponding
 - Detection counts and landmark positions can differ from MediaPipe 0.10.21,
   especially near confidence thresholds. Holistic can miss small faces or
   fast-moving hands.
+- Model choice affects accuracy. In tests against 0.10.21, Hands Lite
+  reversed the handedness label on a folded-arm portrait. Holistic Lite and
+  Heavy detected a pose in a cat photo and an extra hand in the portrait.
+  Full matched the reference on both Holistic examples.
 - Pose and Holistic cannot disable landmark or segmentation smoothing in video mode.
 - Objectron is unsupported.
 

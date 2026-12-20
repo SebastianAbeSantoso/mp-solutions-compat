@@ -1,11 +1,14 @@
 # Copyright 2026 The mp-solutions-compat authors.
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for bugs found in review, and for the opt-in fixes in config."""
+import inspect
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import types
+import warnings
 
 import numpy as np
 import pytest
@@ -127,13 +130,32 @@ def test_empty_image_error_is_value_and_runtime_error():
 
 def test_float_images(flags):
   img = np.full((4, 4, 3), 0.5, np.float32)
-  _base._warned.discard("float01")
+  flags.scale_float_images = False
   with pytest.warns(UserWarning, match="almost black"):
     out = _base.to_mp_image(img)
   assert out.numpy_view().max() == 0
   flags.scale_float_images = True
   assert _base.to_mp_image(img).numpy_view().max() == 127
   assert _base.to_mp_image(np.full((4, 4, 3), 200.0, np.float32)).numpy_view().max() == 200
+
+
+@pytest.mark.parametrize("value,dtype", [
+    (30000, np.uint16), (-1, np.int16), (np.nan, np.float32),
+    (np.inf, np.float32), (-np.inf, np.float64),
+])
+def test_invalid_pixel_values_are_rejected_without_clipping(value, dtype):
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    with pytest.raises(ValueError, match="finite"):
+      _base.to_mp_image(np.full((3, 4, 3), value, dtype))
+
+
+def test_float_scaling_requires_nonnegative_pixels(flags):
+  flags.scale_float_images = True
+  with pytest.raises(ValueError, match="0 to 255"):
+    _base.to_mp_image(np.array([[[-1., 0., 1.]]], np.float32))
+  rgb = np.array([[[0, 123, 255]]], np.uint16)
+  np.testing.assert_array_equal(_base.to_mp_image(rgb).numpy_view(), rgb)
 
 
 def test_draw_landmarks_accepts_generator():
@@ -200,8 +222,65 @@ def test_holistic_validates_before_changing_state():
     assert h._task is task and h._image_size is None
 
 
-def test_hook_off_env_respects_zero():
-  env = dict(os.environ, MP_SOLUTIONS_COMPAT_AUTO="0")
+@pytest.mark.parametrize("value", ["0", "", "  "])
+def test_hook_off_env_respects_false_values(value):
+  env = dict(os.environ, MP_SOLUTIONS_COMPAT_AUTO=value)
   r = subprocess.run([sys.executable, "-c", "import mediapipe as mp; print(hasattr(mp, 'solutions'))"],
                      capture_output=True, text=True, env=env, timeout=120)
   assert r.stdout.strip() == "False"
+
+
+def test_handedness_trims_whitespace():
+  env = dict(os.environ, MP_SOLUTIONS_COMPAT_HANDEDNESS=" TASKS ")
+  code = "from mp_solutions_compat import config; print(config.legacy_handedness)"
+  result = subprocess.run([sys.executable, "-c", code], env=env, check=True,
+                          capture_output=True, text=True, timeout=120)
+  assert result.stdout.strip() == "False"
+
+
+def test_positional_field_names_follow_installed_protobuf():
+  fmt = pytest.importorskip("google.protobuf.json_format")
+  detection = _detection_partly_outside()
+  for func in (fmt.MessageToDict, fmt.MessageToJson):
+    params = list(inspect.signature(func).parameters.values())
+    args = []
+    for param in params[1:]:
+      if param.name == "preserving_proto_field_name":
+        break
+      args.append(param.default)
+    value = func(detection, *args, True)
+    if isinstance(value, str):
+      value = json.loads(value)
+    assert "label_id" in value and "location_data" in value
+
+
+def test_concurrent_finder_removal(monkeypatch):
+  import _mp_solutions_compat_hook as hook
+
+  class MetaPath(list):
+    def remove(self, finder):
+      super().remove(finder)  # Simulate the other import finishing first.
+      super().remove(finder)
+
+  finder = hook._Finder()
+  finder._pending = {"mediapipe"}
+  loader = types.SimpleNamespace(exec_module=lambda module: None)
+  spec = types.SimpleNamespace(loader=loader)
+  other = types.SimpleNamespace(find_spec=lambda *args: spec)
+  path = MetaPath([finder, other])
+  monkeypatch.setattr(hook, "sys", types.SimpleNamespace(meta_path=path))
+  installed = []
+  monkeypatch.setattr(hook, "_after_import", lambda name, module: installed.append(name))
+  finder.find_spec("mediapipe", None).loader.exec_module(None)
+  assert installed == ["mediapipe"]
+  assert finder not in path
+
+
+def test_holistic_rejects_missing_mask_option(monkeypatch):
+  import mediapipe as mp
+  fields = {"base_options": None, "running_mode": None}
+  options = types.SimpleNamespace(__dataclass_fields__=fields)
+  monkeypatch.setattr(mp.tasks.vision, "HolisticLandmarkerOptions", options)
+  monkeypatch.setattr(_base, "base_options", lambda name: None)
+  with pytest.raises(RuntimeError, match="segmentation masks"):
+    mp.solutions.holistic.Holistic(model_complexity=0, enable_segmentation=True)

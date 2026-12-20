@@ -59,8 +59,7 @@ class Pose(_base.SolutionBase):
                enable_segmentation=False, smooth_segmentation=True,
                min_detection_confidence=0.5, min_tracking_confidence=0.5):
     super().__init__(static_image_mode)
-    if model_complexity not in _MODELS:
-      raise ValueError("model_complexity must be 0, 1 or 2.")
+    _base.validate_complexity(model_complexity, _MODELS)
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("pose_smooth", "smooth_landmarks=False is not available in the Tasks API; "
                       "video results are smoothed.")

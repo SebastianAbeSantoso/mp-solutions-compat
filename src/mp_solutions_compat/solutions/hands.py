@@ -58,8 +58,7 @@ class Hands(_base.SolutionBase):
   def __init__(self, static_image_mode=False, max_num_hands=2, model_complexity=1,
                min_detection_confidence=0.5, min_tracking_confidence=0.5):
     super().__init__(static_image_mode)
-    if model_complexity not in (0, 1):
-      raise ValueError("model_complexity must be 0 or 1.")
+    _base.validate_complexity(model_complexity, (0, 1))
     self._complexity = model_complexity
     self._num = int(max_num_hands)
     self._det = float(min_detection_confidence)
@@ -69,13 +68,14 @@ class Hands(_base.SolutionBase):
   def _create(self):
     import mediapipe as mp
     vision = mp.tasks.vision
-    if self._complexity == 0:
-      from mp_solutions_compat._bundles import hand_lite_bundle
-      base = mp.tasks.BaseOptions(model_asset_buffer=hand_lite_bundle())
-    else:
-      base = _base.base_options("hand_landmarker.task")
+    if self._base_options is None:
+      if self._complexity == 0:
+        from mp_solutions_compat._bundles import hand_lite_options
+        self._base_options = hand_lite_options()
+      else:
+        self._base_options = _base.base_options("hand_landmarker.task")
     return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=base,
+        base_options=self._base_options,
         running_mode=self._running_mode,
         num_hands=self._num,
         min_hand_detection_confidence=self._det,

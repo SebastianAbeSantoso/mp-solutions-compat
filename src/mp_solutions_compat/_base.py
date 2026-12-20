@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Common code for the solution classes: input checks, running modes and warnings."""
 
+import numbers
 import threading
 import warnings
 
@@ -35,14 +36,28 @@ def to_mp_image(image):
   if image.shape[0] == 0 or image.shape[1] == 0:
     raise EmptyImageError("Input image is empty.")
   if image.dtype != np.uint8:
-    if np.issubdtype(image.dtype, np.floating) and image.size and float(np.nanmax(image)) <= 1.0:
+    floating = np.issubdtype(image.dtype, np.floating)
+    if not floating and not np.issubdtype(image.dtype, np.integer):
+      raise TypeError("RGB values must be integers or floating-point numbers.")
+    low, high = image.min(), image.max()
+    if not (0 <= low and high <= 255):
+      raise ValueError("RGB values must be finite and in the range 0 to 255.")
+    if floating and high <= 1:
       if config.scale_float_images:
         image = image * 255.0
       else:
         warn_once("float01", "float image with values from 0 to 1 will look almost black; "
                   "pass uint8 or set MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1 to scale it.")
-    image = np.clip(np.nan_to_num(image), 0, 255).astype(np.uint8)
+    image = image.astype(np.uint8)
   return mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(image))
+
+
+def validate_complexity(value, levels):
+  """Accept integer model indices, including NumPy integers."""
+  if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+    raise TypeError("model_complexity must be an integer.")
+  if value not in levels:
+    raise ValueError(f"model_complexity must be one of {tuple(levels)}.")
 
 
 def supported_options(options_cls, **kwargs):
@@ -62,6 +77,7 @@ class SolutionBase:
     self._static = bool(static_image_mode)
     self._timestamp_ms = 0
     self._task = None
+    self._base_options = None
 
   @property
   def _running_mode(self):
@@ -89,6 +105,7 @@ class SolutionBase:
   def close(self):
     """Release the Tasks object. Safe to call more than once."""
     self._close_task()
+    self._base_options = None
 
   def _close_task(self):
     task = getattr(self, "_task", None)

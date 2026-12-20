@@ -31,15 +31,26 @@ def patch_json_format(json_format):
   """
   if getattr(json_format, "_mp_solutions_compat", False):
     return
+  import inspect
+  from functools import wraps
   orig_dict, orig_json = json_format.MessageToDict, json_format.MessageToJson
+  # Protobuf versions differ in the order of the optional arguments.
+  dict_signature = inspect.signature(orig_dict)
+  json_signature = inspect.signature(orig_json)
 
+  @wraps(orig_dict)
   def MessageToDict(message, *args, **kwargs):  # noqa: N802 - protobuf function name.
     if _is_compat_message(message):
+      if args:
+        kwargs = dict_signature.bind(message, *args, **kwargs).arguments
       return message.to_dict(kwargs.get("preserving_proto_field_name", False))
     return orig_dict(message, *args, **kwargs)
 
+  @wraps(orig_json)
   def MessageToJson(message, *args, **kwargs):  # noqa: N802 - protobuf function name.
     if _is_compat_message(message):
+      if args:
+        kwargs = json_signature.bind(message, *args, **kwargs).arguments
       data = message.to_dict(kwargs.get("preserving_proto_field_name", False))
       return json.dumps(data, indent=kwargs.get("indent", 2),
                         sort_keys=kwargs.get("sort_keys", False),
@@ -84,8 +95,11 @@ class _Finder(importlib.abc.MetaPathFinder):
     def exec_module(module):
       orig(module)
       self._pending.discard(fullname)
-      if not self._pending and self in sys.meta_path:
-        sys.meta_path.remove(self)
+      if not self._pending:
+        try:
+          sys.meta_path.remove(self)
+        except ValueError:
+          pass  # The other watched import may have removed the finder already.
       try:
         _after_import(fullname, module)
       except Exception as e:  # noqa: BLE001 - never break the user's import.
@@ -97,7 +111,8 @@ class _Finder(importlib.abc.MetaPathFinder):
 
 
 def _setup():
-  if os.environ.get("MP_SOLUTIONS_COMPAT_AUTO", "1").strip().lower() in ("0", "false", "no", "off"):
+  auto = os.environ.get("MP_SOLUTIONS_COMPAT_AUTO", "1").strip().lower()
+  if auto in ("", "0", "false", "no", "off"):
     return
   finder = _Finder()
   for name in _WATCHED:

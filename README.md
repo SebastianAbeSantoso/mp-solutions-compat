@@ -70,6 +70,9 @@ For inference, pass an `H x W x 3` NumPy array, preferably `uint8`. Other
 integer and floating-point arrays must contain finite values from 0 to 255.
 Convert signed or high-bit-depth images to that range before calling
 `.process()`. For floats in [0, 1], see the [scaling flag](#flags).
+For float arrays with slight interpolation overshoot (for example,
+`cv2.resize(..., interpolation=cv2.INTER_CUBIC)`), clip first:
+`rgb = np.clip(rgb, 0, 255).astype(np.uint8)`.
 
 ## Model complexity
 
@@ -101,7 +104,7 @@ legacy behavior.
 
 | Environment variable | Effect |
 | --- | --- |
-| `MP_SOLUTIONS_COMPAT_AUTO=0` | Disable the startup hook. Import `mp_solutions_compat` before `mediapipe` to activate compatibility explicitly. |
+| `MP_SOLUTIONS_COMPAT_AUTO=0` | Disable the startup hook. Import `mp_solutions_compat` before `mediapipe` (and before `from google.protobuf.json_format import MessageToDict` or `MessageToJson`) to activate compatibility explicitly. |
 | `MP_SOLUTIONS_COMPAT_HANDEDNESS=tasks` | Use Tasks handedness labels instead of the mirrored selfie convention. |
 | `MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1` | Clip partially visible drawing elements at image boundaries. |
 | `MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1` | Scale float images in the range 0–1 to 0–255 before inference. |
@@ -130,7 +133,7 @@ config.scale_float_images = False
 3. Set `MP_SOLUTIONS_COMPAT_MODELS` to the copied directory and
    `MP_SOLUTIONS_COMPAT_OFFLINE=1` before starting Python.
 
-The package checks each model's SHA-256 once per process. In offline mode,
+The package checks each model's SHA-256 once per file version per process. In offline mode,
 a missing model raises `FileNotFoundError` with the expected filename and download URL.
 
 When upgrading from 0.1.x, refresh the cache before going offline. Hands Lite

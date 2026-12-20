@@ -38,8 +38,10 @@ class FaceMesh(_base.SolutionBase):
   def _create(self):
     import mediapipe as mp
     vision = mp.tasks.vision
+    if self._base_options is None:
+      self._base_options = _base.base_options("face_landmarker.task")
     return vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
-        base_options=_base.base_options("face_landmarker.task"),
+        base_options=self._base_options,
         running_mode=self._running_mode,
         num_faces=self._num,
         min_face_detection_confidence=self._det,

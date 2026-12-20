@@ -98,9 +98,11 @@ def _normalized_to_pixel_coordinates(
     # mp-solutions-compat: config.drawing_fixes does that, opt-in.
     if not _config.drawing_fixes:
       return None
-    limit_x, limit_y = 4 * image_width, 4 * image_height  # OpenCV clips at the edge.
-    x_px = max(-limit_x, min(math.floor(normalized_x * image_width), limit_x))
-    y_px = max(-limit_y, min(math.floor(normalized_y * image_height), limit_y))
+    if not (math.isfinite(normalized_x) and math.isfinite(normalized_y)):
+      return None
+    # Clamp before scaling so large finite coordinates cannot overflow.
+    x_px = math.floor(max(-4.0, min(normalized_x, 4.0)) * image_width)
+    y_px = math.floor(max(-4.0, min(normalized_y, 4.0)) * image_height)
     return x_px, y_px
   x_px = min(math.floor(normalized_x * image_width), image_width - 1)
   y_px = min(math.floor(normalized_y * image_height), image_height - 1)
@@ -143,6 +145,8 @@ def draw_detection(
   for keypoint in location.relative_keypoints:
     keypoint_px = _normalized_to_pixel_coordinates(keypoint.x, keypoint.y,
                                                    image_cols, image_rows)
+    if _config.drawing_fixes and keypoint_px is None:
+      continue
     cv2.circle(image, keypoint_px, keypoint_drawing_spec.circle_radius,
                keypoint_drawing_spec.color, keypoint_drawing_spec.thickness)
   # Draws bounding box if exists.
@@ -156,6 +160,8 @@ def draw_detection(
       relative_bounding_box.xmin + relative_bounding_box.width,
       relative_bounding_box.ymin + relative_bounding_box.height, image_cols,
       image_rows)
+  if _config.drawing_fixes and (rect_start_point is None or rect_end_point is None):
+    return
   cv2.rectangle(image, rect_start_point, rect_end_point,
                 bbox_drawing_spec.color, bbox_drawing_spec.thickness)
 

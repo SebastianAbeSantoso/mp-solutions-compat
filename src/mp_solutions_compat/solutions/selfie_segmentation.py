@@ -15,16 +15,17 @@ class SelfieSegmentation(_base.SolutionBase):
 
   def __init__(self, model_selection=0):
     super().__init__(static_image_mode=True)
-    if model_selection not in _MODELS:
-      raise ValueError("model_selection must be 0 or 1.")
+    _base.validate_choice("model_selection", model_selection, _MODELS)
     self._model = _MODELS[model_selection]
     self._task = self._create()
 
   def _create(self):
     import mediapipe as mp
     vision = mp.tasks.vision
+    if self._base_options is None:
+      self._base_options = _base.base_options(self._model)
     return vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
-        base_options=_base.base_options(self._model),
+        base_options=self._base_options,
         running_mode=self._running_mode,
         output_confidence_masks=True,
         output_category_mask=False))

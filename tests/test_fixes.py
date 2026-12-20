@@ -1,6 +1,8 @@
 # Copyright 2026 The mp-solutions-compat authors.
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for bugs found in review, and for the opt-in fixes in config."""
+import gc
+import hashlib
 import inspect
 import json
 import os
@@ -14,7 +16,7 @@ import numpy as np
 import pytest
 
 import mp_solutions_compat
-from mp_solutions_compat import _base, _models, _types, config
+from mp_solutions_compat import _base, _bundles, _models, _types, config
 
 cv2 = pytest.importorskip("cv2")
 
@@ -155,7 +157,8 @@ def test_float_scaling_requires_nonnegative_pixels(flags):
   with pytest.raises(ValueError, match="0 to 255"):
     _base.to_mp_image(np.array([[[-1., 0., 1.]]], np.float32))
   rgb = np.array([[[0, 123, 255]]], np.uint16)
-  np.testing.assert_array_equal(_base.to_mp_image(rgb).numpy_view(), rgb)
+  mp_image = _base.to_mp_image(rgb)
+  np.testing.assert_array_equal(mp_image.numpy_view(), rgb)
 
 
 def test_draw_landmarks_accepts_generator():
@@ -201,15 +204,128 @@ def test_drawing_fixes_on(flags):
   assert canvas[50, 5].any()  # the line now reaches the edge
 
 
+def test_verified_cache_rechecks_overwrite_and_skips_part_files(monkeypatch, tmp_path):
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_OFFLINE", "0")
+  good = b"good model bytes"
+  digest = hashlib.sha256(good).hexdigest()
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.delenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", raising=False)
+  monkeypatch.setattr(_models, "MODELS", {"z.task": ("z", digest)})
+  monkeypatch.setattr(_models.urllib.request, "urlopen", _fake_urlopen(good))
+  monkeypatch.setattr(_models, "_verified", {})
+
+  target = pathlib.Path(_models.model_path("z.task"))
+  resolved = target.resolve()
+  assert isinstance(_models._verified, dict)
+  assert list(_models._verified) == [resolved]
+  assert not any(str(p).endswith(".part") for p in _models._verified)
+
+  # Same-size overwrite with bumped mtime invalidates the cached fingerprint.
+  tampered = b"bad! model bytes"
+  assert len(tampered) == len(good)
+  target.write_bytes(tampered)
+  stat = target.stat()
+  os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+  with pytest.raises(RuntimeError, match="SHA-256"):
+    _models.model_path("z.task")
+  assert resolved not in _models._verified
+
+  # Restoring valid bytes updates the single resolved-path entry.
+  target.write_bytes(good)
+  os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+  _models.model_path("z.task")
+  assert list(_models._verified) == [resolved]
+
+
+def test_repeated_downloads_do_not_leak_part_entries(monkeypatch, tmp_path):
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_OFFLINE", "0")
+  payload = b"fresh download"
+  digest = hashlib.sha256(payload).hexdigest()
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.delenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", raising=False)
+  monkeypatch.setattr(_models, "MODELS", {"d.task": ("d", digest)})
+  monkeypatch.setattr(_models.urllib.request, "urlopen", _fake_urlopen(payload))
+  monkeypatch.setattr(_models, "_verified", {})
+
+  for _ in range(2):
+    target = pathlib.Path(_models.model_path("d.task"))
+    assert list(_models._verified) == [target.resolve()]
+    assert not any(str(p).endswith(".part") for p in _models._verified)
+    target.unlink()
+
+
+def test_allow_new_models_is_not_cached_as_verified(monkeypatch, tmp_path):
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_OFFLINE", "0")
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.setattr(_models, "MODELS", {"n.task": ("n", "0" * 64)})
+  monkeypatch.setattr(_models.urllib.request, "urlopen", _fake_urlopen(b"override"))
+  monkeypatch.setattr(_models, "_verified", {})
+
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", "1")
+  target = pathlib.Path(_models.model_path("n.task"))
+  assert target.resolve() not in _models._verified
+  _models.model_path("n.task")
+  assert target.resolve() not in _models._verified
+
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", "0")
+  with pytest.raises(RuntimeError, match="SHA-256"):
+    _models.model_path("n.task")
+
+
+def test_bundle_cache_invalidates_on_file_fingerprint_change(monkeypatch, tmp_path):
+  first = b"first bytes"
+  second = b"second bytes!"
+  target = tmp_path / "m.task"
+  target.write_bytes(first)
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", "1")
+  monkeypatch.setattr(_models, "MODELS", {"m.task": ("m", "0" * 64)})
+  monkeypatch.setattr(_models, "_verified", {})
+
+  opt1 = _bundles.model_buffer_options("m.task")
+  opt2 = _bundles.model_buffer_options("m.task")
+  assert opt1 is opt2
+  assert opt1.model_asset_buffer == first
+
+  target.write_bytes(second)
+  stat = target.stat()
+  os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+  opt3 = _bundles.model_buffer_options("m.task")
+  assert opt3 is not opt1
+  assert opt3.model_asset_buffer == second
+  del opt1, opt2, opt3
+  gc.collect()
+  assert not any(key[1][0][0] == target.resolve() for key in _bundles._live_options)
+
+
+def test_blank_float_image_does_not_warn(flags):
+  flags.scale_float_images = False
+  blank = np.zeros((4, 4, 3), np.float32)
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    mp_image = _base.to_mp_image(blank)
+    out = mp_image.numpy_view()
+  assert out.dtype == np.uint8 and out.max() == 0
+
+
 def test_non_ascii_model_path(monkeypatch, tmp_path):
   src = pathlib.Path(_models.model_path("blaze_face_short_range.tflite"))
   folder = tmp_path / "Jos\u00e9_\u65e5\u672c"
   folder.mkdir()
-  (folder / src.name).write_bytes(src.read_bytes())
+  dst = folder / src.name
+  dst.write_bytes(src.read_bytes())
   monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(folder))
   import mediapipe as mp
-  with mp.solutions.face_detection.FaceDetection() as fd:
-    assert fd.process(np.zeros((64, 64, 3), np.uint8)).detections is None
+  with mp.solutions.face_detection.FaceDetection() as fd1, \
+       mp.solutions.face_detection.FaceDetection() as fd2:
+    shared = fd1._base_options
+    assert shared is fd2._base_options
+    assert fd1.process(np.zeros((64, 64, 3), np.uint8)).detections is None
+    fd1.reset()
+    assert fd1._base_options is shared
+  del fd1, fd2, shared
+  gc.collect()
+  assert not any(key[1][0][0] == dst.resolve() for key in _bundles._live_options)
 
 
 def test_holistic_validates_before_changing_state():
@@ -284,3 +400,56 @@ def test_holistic_rejects_missing_mask_option(monkeypatch):
   monkeypatch.setattr(_base, "base_options", lambda name: None)
   with pytest.raises(RuntimeError, match="segmentation masks"):
     mp.solutions.holistic.Holistic(model_complexity=0, enable_segmentation=True)
+
+
+def test_holistic_confidence_group_warnings(monkeypatch):
+  import mediapipe as mp
+
+  def fake_options(**kwargs):
+    return kwargs
+
+  class _FakeLandmarker:
+    @staticmethod
+    def create_from_options(options):
+      return types.SimpleNamespace(close=lambda: None)
+
+  # Only one alias per presence/landmarks pair is present: no warning.
+  alias_fields = {
+      "base_options": None,
+      "running_mode": None,
+      "min_face_detection_confidence": None,
+      "min_pose_detection_confidence": None,
+      "min_face_landmarks_confidence": None,
+      "min_pose_landmarks_confidence": None,
+      "min_hand_landmarks_confidence": None,
+      "output_pose_segmentation_masks": None,
+  }
+  fake_options.__dataclass_fields__ = alias_fields
+  monkeypatch.setattr(mp.tasks.vision, "HolisticLandmarkerOptions", fake_options)
+  monkeypatch.setattr(mp.tasks.vision, "HolisticLandmarker", _FakeLandmarker)
+  monkeypatch.setattr(_base, "base_options", lambda name: None)
+  with warnings.catch_warnings():
+    warnings.simplefilter("error")
+    with mp.solutions.holistic.Holistic(model_complexity=0):
+      pass
+
+  # Missing entire logical groups warns once per group across instantiations.
+  monkeypatch.setattr(_base, "_warned", set())
+  missing_fields = {
+      "base_options": None,
+      "running_mode": None,
+      "min_face_detection_confidence": None,
+      "min_pose_detection_confidence": None,
+      "min_pose_presence_confidence": None,
+      "output_pose_segmentation_masks": None,
+  }
+  fake_options.__dataclass_fields__ = missing_fields
+  with warnings.catch_warnings(record=True) as captured:
+    warnings.simplefilter("always")
+    for _ in range(2):
+      with mp.solutions.holistic.Holistic(model_complexity=0):
+        pass
+  messages = [str(item.message) for item in captured]
+  assert len(messages) == 2
+  assert any("face presence/landmarks confidence" in m for m in messages)
+  assert any("hand landmarks confidence" in m for m in messages)

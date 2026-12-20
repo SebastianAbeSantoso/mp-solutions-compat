@@ -41,6 +41,7 @@ def test_offline_zero_does_not_block_cached_models(monkeypatch, tmp_path):
 
 
 def test_allow_new_models_zero_still_checks_hash(monkeypatch, tmp_path):
+  monkeypatch.setenv("MP_SOLUTIONS_COMPAT_OFFLINE", "0")
   monkeypatch.setenv("MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS", "0")
   monkeypatch.setenv("MP_SOLUTIONS_COMPAT_MODELS", str(tmp_path))
   monkeypatch.setattr(_models, "MODELS", {"x.task": ("x", "0" * 64)})

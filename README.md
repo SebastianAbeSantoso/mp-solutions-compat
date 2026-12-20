@@ -1,6 +1,6 @@
 # mp-solutions-compat
 
-[Installation](#installation) · [Usage](#usage) · [Supported APIs](#supported-apis) · [Flags](#flags) · [Offline use](#offline-use) · [Limitations](#limitations) · [Changelog](https://github.com/SebastianAbeSantoso/mp-solutions-compat/blob/main/CHANGELOG.md)
+[Installation](#installation) · [Usage](#usage) · [Supported APIs](#supported-apis) · [Model complexity](#model-complexity) · [Flags](#flags) · [Offline use](#offline-use) · [Limitations](#limitations) · [Changelog](https://github.com/SebastianAbeSantoso/mp-solutions-compat/blob/main/CHANGELOG.md)
 
 `mp-solutions-compat` provides the legacy `mediapipe.solutions` interface on
 MediaPipe 0.10.33 and later. Existing Python applications can keep their
@@ -13,8 +13,8 @@ python -m pip install mp-solutions-compat
 ```
 
 Requires Python 3.9 or later and a compatible MediaPipe wheel for your platform.
-Pip installs MediaPipe and NumPy automatically. The test matrix covers Python
-3.10–3.14 on Linux, macOS, and Windows.
+Pip installs MediaPipe, NumPy, and FlatBuffers automatically. The test matrix
+covers Python 3.10–3.14 on Linux, macOS, and Windows.
 
 Restart any running Python interpreter or notebook kernel after installation
 to activate the import hook.
@@ -49,15 +49,15 @@ with mp_hands.Hands(static_image_mode=True) as hands:
         print(tip.x, tip.y)
 ```
 
-The first use of each solution downloads its model. For deployments without
-network access, see [Offline use](#offline-use).
+Each solution downloads the required models on first use. For deployments
+without network access, see [Offline use](#offline-use).
 
 ## Supported APIs
 
 | Interface under `mp.solutions` | MediaPipe Tasks implementation |
 | --- | --- |
 | `hands.Hands` | `HandLandmarker` |
-| `pose.Pose` | `PoseLandmarker` (lite, full, heavy) |
+| `pose.Pose` | `PoseLandmarker` |
 | `face_mesh.FaceMesh` | `FaceLandmarker` (468 landmarks by default, 478 with `refine_landmarks=True`) |
 | `face_detection.FaceDetection` | `FaceDetector` (short or full range) |
 | `selfie_segmentation.SelfieSegmentation` | `ImageSegmenter` (general or landscape) |
@@ -66,6 +66,25 @@ network access, see [Offline use](#offline-use).
 The package also provides `drawing_utils` and `drawing_styles`, plus aliases for
 `mediapipe.python.solutions` and `mediapipe.framework.formats.landmark_pb2`.
 Use RGB images for inference and BGR images for the drawing helpers.
+
+## Model complexity
+
+Pass `model_complexity` when creating a solution, for example
+`mp.solutions.hands.Hands(model_complexity=0)`.
+
+| Solution | `0` | `1` (default) | `2` |
+| --- | --- | --- | --- |
+| Hands | Lite | Full | Unsupported |
+| Pose | Lite | Full | Heavy |
+| Holistic | Lite | Full | Heavy |
+
+Hands Lite uses both the Lite palm detector and the Lite hand landmark model.
+In Holistic, only the pose landmark model changes. To keep the pose model
+used by Holistic in 0.1.x, set `model_complexity=0`.
+
+For independent photos, set `static_image_mode=True`. Holistic rebuilds its
+tracking graph between photos to prevent earlier detections from affecting
+later results. For consecutive video frames, keep the default video mode.
 
 ## Flags
 
@@ -106,13 +125,16 @@ config.scale_float_images = False
 The package checks each model's SHA-256 once per process. In offline mode,
 a missing model raises `FileNotFoundError` with the expected filename and download URL.
 
+When upgrading from 0.1.x, refresh the cache before going offline. Hands Lite
+requires `palm_detection_lite.tflite` and `hand_landmark_lite.tflite`. Holistic
+requires `holistic_landmarker.task` and, for Full or Heavy, the corresponding
+`pose_landmarker_full.task` or `pose_landmarker_heavy.task`.
+
 ## Limitations
 
 - Detection counts and landmark positions can differ from MediaPipe 0.10.21,
   especially near confidence thresholds. Holistic can miss small faces or
   fast-moving hands.
-- Hands uses the full model even with `model_complexity=0`. Holistic uses a
-  single model for all supported complexity values.
 - Pose and Holistic cannot disable landmark or segmentation smoothing in video mode.
 - Objectron is unsupported.
 

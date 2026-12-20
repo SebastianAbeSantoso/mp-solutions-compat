@@ -18,7 +18,7 @@ import types
 
 from mp_solutions_compat._types import message_to_dict  # noqa: F401 - public API.
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
 
 _SUBMODULES = (
     "drawing_styles", "drawing_utils", "face_detection", "face_mesh", "face_mesh_connections",

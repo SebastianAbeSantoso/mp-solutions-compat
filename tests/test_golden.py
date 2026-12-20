@@ -21,9 +21,7 @@ GOLDEN = json.loads((pathlib.Path(__file__).parent / "golden" / "old_static.json
 # Pairs of (image, result) where the Tasks models disagree with the old graphs.
 KNOWN = {
     ("portrait.jpg", "hands"),               # old found a hand in folded arms; Tasks finds none
-    ("cat.jpg", "holistic"),                 # Tasks holistic sees a pose in the cat photo
     ("pose.jpg", "holistic.face"),           # Tasks holistic misses the small face in a full-body shot
-    ("portrait.jpg", "holistic.right_hand"),  # Tasks holistic finds a hand the old graph didn't
 }
 TOL = {"hands": 0.03, "pose": 0.02, "face_mesh": 0.02}
 
@@ -112,8 +110,6 @@ def test_selfie(solutions, data_dir, image):
 
 @pytest.mark.parametrize("image", sorted(GOLDEN))
 def test_holistic(data_dir, image):
-  if (image, "holistic") in KNOWN:
-    pytest.skip("known difference")
   old = GOLDEN[image]["holistic"]
   with mp.solutions.holistic.Holistic(static_image_mode=True, refine_face_landmarks=True) as h:
     r = h.process(_rgb(data_dir / image))

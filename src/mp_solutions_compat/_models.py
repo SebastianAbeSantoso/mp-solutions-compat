@@ -13,9 +13,14 @@ import urllib.request
 from mp_solutions_compat.config import env_flag
 
 _BASE = "https://storage.googleapis.com/mediapipe-models/"
+_ASSETS = "https://storage.googleapis.com/mediapipe-assets/"
 
-# name -> (path under the MediaPipe models bucket, sha256 of the version tested)
+# name -> (relative model path or absolute asset URL, SHA-256 of the tested version)
 MODELS = {
+    "palm_detection_lite.tflite": (_ASSETS + "palm_detection_lite.tflite",
+                                   "e9a4aaddf90dda56a87235303cf00e4c2d3fb28725f68fd88772997dac905c18"),
+    "hand_landmark_lite.tflite": (_ASSETS + "hand_landmark_lite.tflite",
+                                  "d7fde8ac11f8ce03f8663775bfc323f4fc9f2a38062b4f4efa142874ef5b2a48"),
     "hand_landmarker.task": ("hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
                              "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"),
     "pose_landmarker_lite.task": ("pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
@@ -84,6 +89,7 @@ def model_path(name: str) -> str:
   if name not in MODELS:
     raise KeyError(f"Unknown model {name!r}")
   rel, digest = MODELS[name]
+  url = rel if rel.startswith("https://") else _BASE + rel
   target = cache_dir() / name
   if target.exists():
     _check(target, name, digest)
@@ -91,12 +97,12 @@ def model_path(name: str) -> str:
   if env_flag("MP_SOLUTIONS_COMPAT_OFFLINE"):
     raise FileNotFoundError(
         f"{name} is not in {cache_dir()} and MP_SOLUTIONS_COMPAT_OFFLINE is set. "
-        f"Download {_BASE + rel} and put it there.")
+        f"Download {url} and put it there.")
   target.parent.mkdir(parents=True, exist_ok=True)
   fd, tmp = tempfile.mkstemp(dir=target.parent, suffix=".part")
   os.close(fd)
   try:
-    with urllib.request.urlopen(_BASE + rel, timeout=60) as response, open(tmp, "wb") as f:
+    with urllib.request.urlopen(url, timeout=60) as response, open(tmp, "wb") as f:
       shutil.copyfileobj(response, f)
     _check(pathlib.Path(tmp), name, digest)
     os.replace(tmp, target)

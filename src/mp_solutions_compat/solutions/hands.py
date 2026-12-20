@@ -60,9 +60,7 @@ class Hands(_base.SolutionBase):
     super().__init__(static_image_mode)
     if model_complexity not in (0, 1):
       raise ValueError("model_complexity must be 0 or 1.")
-    if model_complexity == 0:
-      _base.warn_once("hands_mc0", "Hands(model_complexity=0) has no lite model in the Tasks API; "
-                      "the full hand model is used.")
+    self._complexity = model_complexity
     self._num = int(max_num_hands)
     self._det = float(min_detection_confidence)
     self._trk = float(min_tracking_confidence)
@@ -71,8 +69,13 @@ class Hands(_base.SolutionBase):
   def _create(self):
     import mediapipe as mp
     vision = mp.tasks.vision
+    if self._complexity == 0:
+      from mp_solutions_compat._bundles import hand_lite_bundle
+      base = mp.tasks.BaseOptions(model_asset_buffer=hand_lite_bundle())
+    else:
+      base = _base.base_options("hand_landmarker.task")
     return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-        base_options=_base.base_options("hand_landmarker.task"),
+        base_options=base,
         running_mode=self._running_mode,
         num_hands=self._num,
         min_hand_detection_confidence=self._det,

@@ -79,7 +79,7 @@ class SolutionBase:
 
   def reset(self):
     """Start again from a fresh Tasks object, since the Tasks API has no reset."""
-    self.close()
+    self._close_task()
     self._timestamp_ms = 0
     self._task = self._create()
 
@@ -88,6 +88,9 @@ class SolutionBase:
 
   def close(self):
     """Release the Tasks object. Safe to call more than once."""
+    self._close_task()
+
+  def _close_task(self):
     task = getattr(self, "_task", None)
     self._task = None
     if task is None:

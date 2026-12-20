@@ -11,6 +11,7 @@ from mp_solutions_compat.solutions.face_mesh_connections import FACEMESH_CONTOUR
 from mp_solutions_compat.solutions.face_mesh_connections import FACEMESH_TESSELATION  # noqa: F401 - re-export.
 from mp_solutions_compat.solutions.hands import HandLandmark  # noqa: F401 - re-export.
 from mp_solutions_compat.solutions.hands_connections import HAND_CONNECTIONS  # noqa: F401 - re-export.
+from mp_solutions_compat.solutions.pose import _MODELS as _POSE_MODELS
 from mp_solutions_compat.solutions.pose import PoseLandmark  # noqa: F401 - re-export.
 from mp_solutions_compat.solutions.pose_connections import POSE_CONNECTIONS  # noqa: F401 - re-export.
 
@@ -27,11 +28,9 @@ class Holistic(_base.SolutionBase):
                refine_face_landmarks=False, min_detection_confidence=0.5,
                min_tracking_confidence=0.5):
     super().__init__(static_image_mode)
-    if model_complexity not in (0, 1, 2):
+    if model_complexity not in _POSE_MODELS:
       raise ValueError("model_complexity must be 0, 1 or 2.")
-    if model_complexity != 1:
-      _base.warn_once("holistic_mc", "The Tasks HolisticLandmarker has one model; "
-                      "model_complexity is ignored.")
+    self._complexity = model_complexity
     if not smooth_landmarks and not static_image_mode:
       _base.warn_once("holistic_smooth", "smooth_landmarks=False is not available in the "
                       "Tasks API; video results are smoothed.")
@@ -42,18 +41,32 @@ class Holistic(_base.SolutionBase):
     self._keep = None if refine_face_landmarks else FACEMESH_NUM_LANDMARKS
     self._det = float(min_detection_confidence)
     self._trk = float(min_tracking_confidence)
-    self._used = False
-    self._image_size = None
+    self._base_options = None
     self._task = self._create()
+
+  def close(self):
+    """Release the graph and the model buffer retained across resets."""
+    super().close()
+    self._base_options = None
 
   def _create(self):
     import mediapipe as mp
     vision = mp.tasks.vision
+    if self._base_options is None:
+      # The original Holistic bundle already contains Pose Lite.
+      if self._complexity == 0:
+        self._base_options = _base.base_options("holistic_landmarker.task")
+      else:
+        from mp_solutions_compat._bundles import holistic_bundle
+        self._base_options = mp.tasks.BaseOptions(
+            model_asset_buffer=holistic_bundle(_POSE_MODELS[self._complexity]))
+    self._used = False
+    self._image_size = None
     # Option names changed between mediapipe 1.x releases, so pass both spellings
     # and keep the ones this version accepts.
     options = _base.supported_options(
         vision.HolisticLandmarkerOptions,
-        base_options=_base.base_options("holistic_landmarker.task"),
+        base_options=self._base_options,
         running_mode=self._running_mode,
         min_face_detection_confidence=self._det,
         min_pose_detection_confidence=self._det,
@@ -70,9 +83,10 @@ class Holistic(_base.SolutionBase):
   def process(self, image):
     """Process an RGB image and return pose, hand and face landmarks, or None for each."""
     mp_image = _base.to_mp_image(image)
-    # The Tasks graph smooths the mask between calls even in IMAGE mode and fails
-    # when the image size changes, so it is rebuilt where the old API had no state.
-    if self._seg and self._static:
+    if self._task is None:
+      raise ValueError("Closed solution graph.")
+    # Holistic can carry tracking and mask state across unrelated IMAGE calls.
+    if self._static:
       if self._used:
         self.reset()
       self._used = True

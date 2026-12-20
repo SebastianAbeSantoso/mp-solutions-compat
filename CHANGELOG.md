@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- `Hands(model_complexity=0)` now uses Lite models for both palm detection
+  and hand landmarks. The default remains Full.
+- Holistic now selects Lite, Full, or Heavy pose landmarks with
+  `model_complexity=0`, `1`, or `2`. The default now runs Full. Use `0` to
+  retain the pose model from 0.1.x.
+- Holistic clears tracking state between independent images in static mode.
+- Offline deployments using Hands Lite, Holistic Full, or Holistic Heavy
+  need to cache the additional model files before going offline.
+
 ## 0.1.1
 
 - Drawing helpers now create default drawing styles per call. User-provided

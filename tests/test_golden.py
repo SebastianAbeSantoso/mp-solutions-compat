@@ -136,6 +136,26 @@ def test_holistic(data_dir, image, complexity):
     pytest.xfail(f"Holistic {complexity} differs on {image} for {', '.join(differences)}")
 
 
+@pytest.mark.parametrize("complexity,hybrid,refine", [(0, False, False), (1, True, True),
+                                                     (2, False, True)])
+def test_recover_profile(data_dir, monkeypatch, complexity, hybrid, refine):
+  from mp_solutions_compat import config
+  monkeypatch.setattr(config, "holistic_face_recovery", True)
+  monkeypatch.setattr(config, "holistic_hybrid", hybrid)
+  rgb = _rgb(data_dir / "pose.jpg")
+  reference = GOLDEN["pose.jpg"]["holistic"]["face_landmarks"][0]
+  with mp.solutions.holistic.Holistic(static_image_mode=True, model_complexity=complexity,
+                                      refine_face_landmarks=refine, enable_segmentation=True) as h:
+    result = h.process(rgb)
+    assert result.pose_landmarks and result.left_hand_landmarks and result.right_hand_landmarks
+    assert result.segmentation_mask.shape == rgb.shape[:2]
+    assert len(result.face_landmarks.landmark) == (478 if refine else 468)
+    assert _mean_dist(result.face_landmarks, reference) < 0.01
+    h.reset()
+    assert h.process(_rgb(data_dir / "cat.jpg")).face_landmarks is None
+  assert not h._recovery._tasks
+
+
 def test_static_holistic_models_produce_distinct_poses(data_dir):
   rgb = _rgb(data_dir / "pose.jpg")
   poses = []

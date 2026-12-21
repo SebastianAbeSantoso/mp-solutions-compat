@@ -62,6 +62,10 @@ class Holistic(_base.SolutionBase):
     _base.validate_choice("model_complexity", model_complexity, _POSE_MODELS)
     self._complexity = model_complexity
     self._hybrid = self._static and config.holistic_hybrid
+    self._recovery = None
+    if self._static and config.holistic_face_recovery:
+      from mp_solutions_compat._face_recovery import FaceRecovery
+      self._recovery = FaceRecovery(min_detection_confidence, min_tracking_confidence)
     self._pose_task = None
     self._worker = None
     self._blank = None
@@ -134,6 +138,13 @@ class Holistic(_base.SolutionBase):
         min_tracking_confidence=self._trk,
         output_segmentation_masks=self._seg)
     return vision.PoseLandmarker.create_from_options(options)
+
+  def close(self):
+    try:
+      if getattr(self, "_recovery", None) is not None:
+        self._recovery.close()
+    finally:
+      super().close()
 
   def _close_task(self):
     self._options = None
@@ -219,6 +230,8 @@ class Holistic(_base.SolutionBase):
       pose = _types.NormalizedLandmarkList.from_tasks(points, presence=False)
       world = _types.LandmarkList.from_tasks(spatial, presence=False)
     face = face_from_tasks(result.face_landmarks, self._keep) if result.face_landmarks else None
+    if face is None and pose is not None and self._recovery is not None:
+      face = self._recovery.detect(mp_image.numpy_view(), points, self._keep)
     mask = None
     if self._seg and pose is not None:
       if extra is None:

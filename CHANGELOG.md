@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added experimental face recovery for static Holistic images. Set
+  `MP_SOLUTIONS_COMPAT_HOLISTIC_FACE_RECOVERY=1` to retry missing faces using
+  pose landmarks. Requires OpenCV and may download additional face models.
+
 ## 0.3.0
 
 - Added optional parallel inference for batches of independent photos with

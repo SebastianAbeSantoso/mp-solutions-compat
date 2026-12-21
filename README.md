@@ -1,6 +1,6 @@
 # mp-solutions-compat
 
-[Installation](#installation) · [Usage](#usage) · [Supported APIs](#supported-apis) · [Model complexity](#model-complexity) · [Flags](#flags) · [Offline use](#offline-use) · [Limitations](#limitations) · [Changelog](https://github.com/SebastianAbeSantoso/mp-solutions-compat/blob/main/CHANGELOG.md)
+[Installation](#installation) · [Usage](#usage) · [Supported APIs](#supported-apis) · [Model complexity](#model-complexity) · [Face recovery](#recovering-missing-faces) · [Flags](#flags) · [Offline use](#offline-use) · [Limitations](#limitations) · [Changelog](https://github.com/SebastianAbeSantoso/mp-solutions-compat/blob/main/CHANGELOG.md)
 
 `mp-solutions-compat` provides the legacy `mediapipe.solutions` interface on
 MediaPipe 0.10.33 and later. Existing Python applications can keep their
@@ -104,6 +104,34 @@ a separate Pose task with the same detector and landmark models. No extra
 model download is required. In video mode, Pose tracks independently, so
 masks can differ from native Holistic masks, especially during movement.
 
+### Recovering missing faces
+
+For static photos where Holistic detects a pose but misses the face, enable
+experimental face recovery before creating the solution. This requires
+OpenCV (`opencv-python` or `opencv-python-headless`).
+
+```python
+import cv2
+import mediapipe as mp
+from mp_solutions_compat import config
+
+image = cv2.imread("person.jpg")
+if image is None:
+    raise OSError("Cannot read person.jpg")
+rgb_image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+config.holistic_face_recovery = True
+with mp.solutions.holistic.Holistic(static_image_mode=True) as holistic:
+    result = holistic.process(rgb_image)
+    if result.face_landmarks:
+        print(result.face_landmarks.landmark[1])
+```
+
+Recovery uses the nose and ears to crop the head at several scales. For
+profiles it tries a full-range face detector first, then rotated crops.
+It can add up to six passes and may return an incorrect face, especially
+with occlusion or multiple people. Existing face detections and video mode
+are unchanged. The option works with or without hybrid processing.
+
 ## Flags
 
 Set environment variables before starting Python. The defaults preserve
@@ -116,6 +144,7 @@ legacy behavior.
 | `MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1` | Clip partially visible drawing elements at image boundaries. |
 | `MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES=1` | Scale float images in the range 0–1 to 0–255 before inference. |
 | `MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1` | Enable parallel processing for static Holistic Lite, Full, and Heavy. |
+| `MP_SOLUTIONS_COMPAT_HOLISTIC_FACE_RECOVERY=1` | Retry missing faces in static Holistic images using pose landmarks. |
 | `MP_SOLUTIONS_COMPAT_MODELS` | Set the directory for downloaded or preloaded models. |
 | `MP_SOLUTIONS_COMPAT_OFFLINE=1` | Load models from disk only. |
 | `MP_SOLUTIONS_COMPAT_ALLOW_NEW_MODELS=1` | Accept files whose SHA-256 differs from the expected value. Use only with independently verified models. |
@@ -130,6 +159,7 @@ config.legacy_handedness = True
 config.drawing_fixes = False
 config.scale_float_images = False
 config.holistic_hybrid = False
+config.holistic_face_recovery = False
 ```
 
 ## Offline use
@@ -149,6 +179,10 @@ When upgrading from 0.1.x, refresh the cache before going offline. Hands Lite
 requires `palm_detection_lite.tflite` and `hand_landmark_lite.tflite`. Holistic
 requires `holistic_landmarker.task` and, for Full or Heavy, the corresponding
 `pose_landmarker_full.task` or `pose_landmarker_heavy.task`.
+
+Face recovery loads models on demand. Cache both `face_landmarker.task` and
+`blaze_face_full_range.tflite` before going offline by initializing
+`FaceMesh()` and `FaceDetection(model_selection=1)` while connected.
 
 ## Limitations
 

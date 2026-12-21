@@ -97,6 +97,20 @@ def _build_pose(holistic_path, pose_path=None):
     return _bundle([(detector, holistic.open(detector)), (landmarks, pose.open(landmarks))])
 
 
+def full_range_face_options():
+  return _shared_options(_build_full_range_face, "face_landmarker.task",
+                         "blaze_face_full_range.tflite")
+
+
+def _build_full_range_face(face_path, detector_path):
+  target = "face_detector.tflite"
+  with zipfile.ZipFile(face_path) as face:
+    if face.namelist().count(target) != 1:
+      raise ValueError(f"Expected one {target} in the face model bundle.")
+    return _bundle((name, detector_path.open("rb") if name == target else face.open(name))
+                   for name in face.namelist())
+
+
 def _build_hand_lite(palm_path, hand_path):
   """Package the legacy Lite palm and hand models for HandLandmarker."""
   from mp_solutions_compat._lite_metadata import with_normalization

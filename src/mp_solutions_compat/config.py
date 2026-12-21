@@ -19,6 +19,10 @@ drawing_fixes (default False)
   image. True draws points, lines, and boxes that are partly outside the image,
   clipped at its edges. Environment: MP_SOLUTIONS_COMPAT_DRAWING_FIXES=1.
 
+holistic_face_recovery (default False)
+  Retry missing faces in static photos using pose-guided crops.
+  Environment: MP_SOLUTIONS_COMPAT_HOLISTIC_FACE_RECOVERY=1.
+
 holistic_hybrid (default False)
   Run Pose and Holistic in parallel for static images at all complexity levels.
   Environment: MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID=1.
@@ -45,5 +49,6 @@ def env_flag(name, default=False):
 legacy_handedness = (
     os.environ.get("MP_SOLUTIONS_COMPAT_HANDEDNESS", "legacy").strip().lower() != "tasks")
 holistic_hybrid = env_flag("MP_SOLUTIONS_COMPAT_HOLISTIC_HYBRID")
+holistic_face_recovery = env_flag("MP_SOLUTIONS_COMPAT_HOLISTIC_FACE_RECOVERY")
 drawing_fixes = env_flag("MP_SOLUTIONS_COMPAT_DRAWING_FIXES")
 scale_float_images = env_flag("MP_SOLUTIONS_COMPAT_SCALE_FLOAT_IMAGES")
